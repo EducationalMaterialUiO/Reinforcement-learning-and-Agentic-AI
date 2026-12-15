@@ -1,0 +1,107 @@
+{
+  "review_date": "2026-12-10",
+  "source_root": "/Users/mhjensen/Teaching/FYS4425",
+  "scope": "Course organization and content review; supplied notebooks were not executed",
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 711,
+      "sha256": "accf99776b55fc0f2a3acf616fdd6fb5a592e4c5681687ef72b027c9ddea167a"
+    },
+    {
+      "path": "Notebooks/week1.ipynb",
+      "bytes": 11731752,
+      "sha256": "19693287ad520191fab895a2a138716a24507eb196b908e18becff8540392611"
+    },
+    {
+      "path": "Notebooks/week11.ipynb",
+      "bytes": 437351,
+      "sha256": "0d3f525fb63337be16609f77720e7e6e74bb17ed0d4240fcf3017dc96bcda48f"
+    },
+    {
+      "path": "Notebooks/week12.ipynb",
+      "bytes": 664727,
+      "sha256": "df696917b40d050c0b24f3618ef08298a8ae6171e40e60333e384ee187fc620b"
+    },
+    {
+      "path": "Notebooks/week13.ipynb",
+      "bytes": 499170,
+      "sha256": "1adf7e0af76f08dba4c2a787cbd2a0714864ab165c97975f0b8b99c532ef2bf2"
+    },
+    {
+      "path": "Notebooks/week2.ipynb",
+      "bytes": 108607,
+      "sha256": "f30164e2d3264bbf5da4ddf03d32ee9d4c0e2b3e31266692eb045af29508dca5"
+    },
+    {
+      "path": "Notebooks/week3.ipynb",
+      "bytes": 296686,
+      "sha256": "b5c1fd578c4ddd8698afa55d6285b0c9db22357adbbba1f946d53bcc4fb52857"
+    },
+    {
+      "path": "Notebooks/week4.ipynb",
+      "bytes": 357269,
+      "sha256": "40277dc7ebfa5d1112f8336c3a76ff3cfa8daee840169ab862277ae00cc0e351"
+    },
+    {
+      "path": "Notebooks/week5.ipynb",
+      "bytes": 992478,
+      "sha256": "21df46886359c5dbd69a1d41137e00e8df3a9b2f7915fe6090de80bfda9f2df3"
+    },
+    {
+      "path": "Notebooks/week6.ipynb",
+      "bytes": 535171,
+      "sha256": "6bc2e2617b6e932df16a37c419baee9b75cde8a43ef06ceff52422e39925bf86"
+    },
+    {
+      "path": "Notebooks/week7.ipynb",
+      "bytes": 900333,
+      "sha256": "17f6dd40de9adfa654088c4abc6e9225a7c3886c61d16b09737e429fb8bb0b7f"
+    },
+    {
+      "path": "Notebooks/week8.ipynb",
+      "bytes": 704617,
+      "sha256": "65e9d9014a7b8f02a997934765abebee600f0b64a84084530062f1cbca46fc9e"
+    },
+    {
+      "path": "Notebooks/week9.ipynb",
+      "bytes": 856517,
+      "sha256": "3be719c0da5d0ffd662599c3c02346a635fde4fd76f5406149625bdb8e0b5b56"
+    },
+    {
+      "path": "Lecture Slides/Lecture 1 - From Predictions to Actions.pdf",
+      "bytes": 347851,
+      "sha256": "e8e5bcdcf3e9749fac5e6fadb743daa0959663fcf2eb9bcdbf531ec5a8b12071"
+    },
+    {
+      "path": "Lecture Slides/Lecture 10 - RL summary and intro to Agents.pdf",
+      "bytes": 4412338,
+      "sha256": "33a4b66ad7efd7bd0d60b86c9b3da9770f105838882d07c48da6bf09232b4635"
+    },
+    {
+      "path": "Lecture Slides/Lecture 11 - Intro to Agentic AI.pdf",
+      "bytes": 513503,
+      "sha256": "4931889fc9791a3d089e9939281d96e2bd095a3ca78b422d142ec817b5ccc5ef"
+    },
+    {
+      "path": "Lecture Slides/Lecture 12 - AI Tools for Scientific Discovery.pdf",
+      "bytes": 507605,
+      "sha256": "0731655a5ebbe9bb11431c8088f731d782f81e44174b336ae735d51410c5f235"
+    },
+    {
+      "path": "Lecture Slides/Lecture 13 -Designing and Building AI Agents.pdf",
+      "bytes": 457622,
+      "sha256": "991001209b0d540cbb1811f2c07e7541a02be10ae5ee837fd89c0650ab14ee80"
+    },
+    {
+      "path": "Lecture Slides/Lecture 4 - Intro to deep RL.pdf",
+      "bytes": 983466,
+      "sha256": "306e4e06eea554e838f0ea300796ca71f3dddbc7bb12060c388c514627a73bed"
+    },
+    {
+      "path": "Lecture Slides/Lecture 5 - Function Approximation.pdf",
+      "bytes": 723858,
+      "sha256": "e82f4e4d086c7ce76a2ccabeb5142e9667f40e0c69eadeb0567f15b4e96a2df3"
+    }
+  ]
+}

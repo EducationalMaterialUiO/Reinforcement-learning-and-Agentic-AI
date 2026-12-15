@@ -1,0 +1,248 @@
+% ORIGINAL 24
+\begin{frame}[fragile]{The simulator code follows the three equations}
+\begin{lstlisting}
+# action contains labels 0, 1, or 2
+f = 2.0 * (action - 1)
+v_next = v + dt * (-x - 0.15 * v + f)
+x_next = x + dt * v_next
+reward = -dt * (x_next**2 + 0.1*v_next**2
+                + 0.02*f**2)
+\end{lstlisting}
+\begin{itemize}
+\item The first line converts an action label into a force.
+\item The next two lines update velocity and position in that order.
+\item The last expression computes the reward after the move.
+\end{itemize}
+\small This excerpt shows the numerical core of the supplied simulator. Clock updates, vectorization over episodes, and terminal checks surround it in the full program.
+\end{frame}
+
+% ORIGINAL 25
+\begin{frame}[fragile]{The actor and critic are ordinary PyTorch layers}
+\begin{lstlisting}
+self.features = nn.Sequential(
+    nn.Linear(3, 32), nn.Tanh(),
+    nn.Linear(32, 32), nn.Tanh())
+self.actor = nn.Linear(32, 3)
+self.critic = nn.Linear(32, 1)
+
+h = self.features(obs)
+dist = Categorical(logits=self.actor(h))
+value = self.critic(h).squeeze(-1)
+\end{lstlisting}
+\small
+\texttt{obs} contains the three normalized inputs for each state.\par
+\texttt{Categorical} converts logits to a discrete action distribution.\par
+\texttt{squeeze(-1)} removes the final size-one dimension from the value output.\medskip\par
+For a batch of $B$ states, logits have shape $(B,3)$ and values have shape $(B,)$. $B$ is the number of examples, not a new feature.
+\end{frame}
+
+% ORIGINAL 26
+\begin{frame}[fragile]{Record a decision while the policy is frozen}
+\begin{lstlisting}
+with torch.no_grad():
+    dist, value = model(state)
+    action = dist.sample()
+    old_logp = dist.log_prob(action)
+    next_state, reward, done = env.step(action.numpy())
+\end{lstlisting}
+\begin{itemize}
+\item \texttt{no\_grad} avoids building a derivative graph during simulation.
+\item \texttt{action} is the selected index, while \texttt{old\_logp} records its log probability.
+\item Store the current state, action, old value and log probability, and the resulting reward.
+\item Continue from \texttt{next\_state} until the true end of the episode.
+\end{itemize}
+\key{The training loss later evaluates these same states and actions with gradients enabled.}
+\end{frame}
+
+% ORIGINAL 27
+\begin{frame}[fragile]{The PPO code implements the two competing terms}
+\begin{lstlisting}
+dist, value = model(stored_states)
+new_logp = dist.log_prob(stored_actions)
+ratio = (new_logp - old_logp).exp()
+raw = ratio * advantage
+limited = ratio.clamp(0.8, 1.2) * advantage
+actor_loss = -torch.minimum(raw, limited).mean()
+value_loss = (value - target_return).square().mean()
+loss = actor_loss + 0.5*value_loss - 0.01*dist.entropy().mean()
+\end{lstlisting}
+\small
+Here \texttt{advantage} is the fixed standardized advantage $\widetilde A$.\par
+The exponential of the difference of log probabilities equals their probability ratio.\medskip\par
+Then call \texttt{zero\_grad()}, \texttt{loss.backward()}, gradient clipping, and \texttt{optimizer.step()}. The stored targets and old probabilities stay fixed.
+\end{frame}
+
+% ORIGINAL 28
+\begin{frame}{What exactly produced the reported results?}
+\small
+\begin{tabular}{p{.41\textwidth}p{.49\textwidth}}
+\toprule Setting & Value\\\midrule
+Architecture & 3--32--32 hidden network, 3 actor logits, 1 critic value\\
+Independent training seeds & 7, 19, 42; all final policies reported\\
+Data per iteration & 32 episodes $\times$ 80 steps = 2560 transitions\\
+Training budget per seed & 120 iterations = 307200 transitions\\
+Optimizer & Adam, learning rate $3\times10^{-4}$\\
+Batch reuse & Up to 4 epochs, minibatches of 256\\
+Return estimate & Completed episodes, $\gamma=1$\\
+Validation / final test & Separate fixed collections of 128 / 256 starts\\
+Physics & Deterministic simulator, exact observations\\\bottomrule
+\end{tabular}
+\medskip
+A random \textbf{seed} initializes a reproducible sequence of random choices. Different training seeds test sensitivity to initialization and sampled experience.
+\end{frame}
+
+% ORIGINAL 29
+\begin{frame}{How to read a learning curve}
+\begin{itemize}
+\item Horizontal axis: number of training transitions, not physical time within one episode.
+\item Vertical axis: mean return on a separate collection of 128 validation starts. Higher, meaning less negative, is better.
+\item Each solid curve follows one training seed as its network changes.
+\item Dashed lines show fixed reference controllers. They do not learn during this experiment.
+\end{itemize}
+\medskip
+Validation monitors progress. Final testing uses a different set of 256 starts after training ends.
+\key{All three policies are evaluated at the final scheduled iteration. We do not select the most favourable seed or checkpoint.}
+\end{frame}
+
+\begin{frame}{The learning curves show improvement during training}
+\centering
+\includegraphics[width=.88\textwidth,height=.64\textheight,keepaspectratio]{figures/learning_curves.pdf}
+\par\small
+The rapid rise means accumulated cost decreases. The later plateau means improvements on this validation collection become small.\par
+Three runs illustrate variability, but do not establish universal reliability.
+\end{frame}
+
+% ORIGINAL 30
+\begin{frame}{Which policies are being compared?}
+\small
+\begin{tabular}{p{.25\textwidth}p{.65\textwidth}}
+\toprule Policy & Decision rule at every step\\\midrule
+Uniform random & Choose each of $-2,0,+2$ with probability $1/3$\\[6pt]
+No force & Always choose $f=0$; spring and damping remain active\\[6pt]
+Quantized feedback & Calculate $f_{\rm desired}=-2x-2v$ and choose the nearest allowed force\\[6pt]
+PPO sampled & Draw a force according to the trained actor's probabilities\\[6pt]
+PPO greedy & Select the actor's most probable force\\\bottomrule
+\end{tabular}
+\medskip
+Example for fixed feedback: $(x,v)=(0.5,0.25)$ gives $f_{\rm desired}=-1.5$, so the nearest allowed force is $-2$.
+\key{Every policy uses the same simulator, force set, horizon, reward and test starts. The fixed feedback coefficients have not been optimized.}
+\end{frame}
+
+\begin{frame}{What do the two performance columns measure?}
+For test episode $i$, let $G_0^{(i)}$ be its total reward and $(x_H^{(i)},v_H^{(i)})$ its final state.
+\[
+\text{Mean return}=\frac1{256}\sum_{i=1}^{256}G_0^{(i)},
+\qquad
+r_H^{(i)}=\sqrt{(x_H^{(i)})^2+(v_H^{(i)})^2}.
+\]
+\begin{itemize}
+\item Mean return measures the whole episode, including force effort. Higher is better.
+\item Mean final radius is the average of $r_H^{(i)}$. Smaller is better.
+\item The radius is a distance in the dimensionless $(x,v)$ plane, not a spatial radius or a reward term.
+\end{itemize}
+\key{For example, $(x_H,v_H)=(0.06,0.08)$ gives $r_H=0.10$. A small position alone is not sufficient if the speed is large.}
+\end{frame}
+
+\begin{frame}{Interpret the held-out test comparison}
+\small
+\input{results/test_table.tex}
+\medskip
+PPO sampled has mean return about $-0.563$, versus $-2.760$ for no force. Thus its mean accumulated cost is smaller on this test.\medskip\par
+The $\pm$ is the sample standard deviation of \textbf{three training-seed means}, not a confidence interval or the variation across 256 episodes. Final radii for PPO are also averaged across the three seeds.
+\key{PPO outperforms this fixed feedback rule here. Comparing with a tuned classical controller would require another experiment.}
+\end{frame}
+
+% ORIGINAL 31
+\begin{frame}{One trajectory: follow position as physical time passes}
+\begin{columns}[c]
+\column{.66\textwidth}
+\includegraphics[width=\linewidth]{figures/trajectory_x_explained.pdf}
+\column{.32\textwidth}\small
+All controllers start at $(x_0,v_0)=(1.2,0.6)$.\medskip\par
+Horizontal axis: physical time within one episode, from 0 to 8.\medskip\par
+Vertical axis: displacement from the origin. Crossing zero is not by itself settling.
+\end{columns}
+\medskip
+\small The no-force curve keeps oscillating. The controlled curves bring position closer to zero sooner. This is one fixed illustrative episode.
+\end{frame}
+
+\begin{frame}{The velocity plot tells us whether motion has settled}
+\begin{columns}[c]
+\column{.66\textwidth}
+\includegraphics[width=\linewidth]{figures/trajectory_v_explained.pdf}
+\column{.32\textwidth}\small
+Same episode and colour labels as the position plot.\medskip\par
+Positive velocity means motion towards increasing $x$. Negative velocity means motion towards decreasing $x$.\medskip\par
+Settling requires both $x$ and $v$ to remain small.
+\end{columns}
+\medskip
+\small The trained policy shown here is seed 7 with sampled actions. Small residual motion is compatible with the finite-horizon cost and stochastic execution.
+\end{frame}
+
+\begin{frame}{The applied force changes throughout the episode}
+\begin{columns}[c]
+\column{.66\textwidth}
+\includegraphics[width=\linewidth]{figures/trajectory_force_explained.pdf}
+\column{.32\textwidth}\small
+This is the PPO force sequence for the same episode.\medskip\par
+Each step chooses $-2$, $0$, or $+2$.\medskip\par
+The force is held fixed for one interval of length $0.1$, then reconsidered.
+\end{columns}
+\key{Feedback can brake the oscillator and then stop applying force. This is different from driving it with a fixed nonzero or periodic force.}
+\end{frame}
+
+% ORIGINAL 32
+\begin{frame}{A policy map asks what the network would do at each state}
+\begin{enumerate}
+\item Fix the clock, here $\tau=1$, meaning the beginning of an episode.
+\item Pick a position $x$ and velocity $v$ from a grid.
+\item Feed $(x/1.5,v/1.5,1)$ into the trained network.
+\item Record its three action probabilities at that point.
+\item Repeat over the grid and colour each point by a chosen summary.
+\end{enumerate}
+\medskip
+Both axes are \textbf{state coordinates}: horizontal is position, vertical is velocity. Neither axis is time.
+\key{A policy map is not a trajectory. Its diagonal bands are boundaries between choices, not paths followed by the oscillator.}
+\end{frame}
+
+\begin{frame}{First map: colour identifies the most likely force}
+\begin{columns}[c]
+\column{.56\textwidth}
+\includegraphics[width=\linewidth,height=.67\textheight,keepaspectratio]{figures/policy_force_explained.pdf}
+\column{.42\textwidth}\small
+\textcolor{blue}{Blue}: greedy force $-2$.\par
+White: greedy force $0$.\par
+\textcolor{warm}{Orange}: greedy force $+2$.\medskip\par
+Point A: $x>0$, $v>0$, moving away on the right. The network favours a negative force.\medskip\par
+Point B: $x<0$, $v<0$, moving away on the left. It favours a positive force.\medskip\par
+Point C is the origin: zero force is most likely.
+\end{columns}
+\end{frame}
+
+\begin{frame}{Second map: colour shows how concentrated the policy is}
+\begin{columns}[c]
+\column{.56\textwidth}
+\includegraphics[width=\linewidth,height=.67\textheight,keepaspectratio]{figures/policy_probability_explained.pdf}
+\column{.42\textwidth}\small
+Each colour represents $p_{\max}=\max_a\pi_\theta(a\mid s)$.\medskip\par
+Near 1: one action dominates.\par
+Near $1/3$: all three actions have similar probabilities.\medskip\par
+Dark bands occur where leading actions compete. This can include a tie between two actions near probability $1/2$.\medskip\par
+This colour is \emph{not} the probability that the decision is correct or that control succeeds.
+\end{columns}
+\end{frame}
+
+\begin{frame}{Read the network's outputs at three marked points}
+\begin{center}
+\small\input{results/policy_map_points.tex}
+\end{center}
+\medskip
+These are actual outputs of the retained seed-7 network at $\tau=1$. Probabilities are rounded to three decimals.
+\begin{itemize}
+\item Point A has the largest probability on $f=-2$; this determines its colour in the first map.
+\item Point C has $p(f=0)\simeq0.968$, but sampling can still select a nonzero force.
+\item The second map shows only the largest probability, not which action produced it.
+\end{itemize}
+\key{The maps show one clock value and one trained network. They do not prove that it acts optimally, or that all displayed states were well covered during training.}
+\note{The velocity grid extends to plus or minus 1.5, while initial velocities were sampled between plus or minus 1. Later states may exceed the initial interval. At tau=1 these outer velocity points are outside the initial distribution.}
+\end{frame}

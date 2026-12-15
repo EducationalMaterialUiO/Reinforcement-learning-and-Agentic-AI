@@ -1,0 +1,1442 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\usetheme{Boadilla}
+\usefonttheme{professionalfonts}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,amsmath,amssymb,bm,booktabs,graphicx,listings,tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,decorations.pathmorphing}
+\definecolor{deepblue}{RGB}{20,68,96}
+\definecolor{teal}{RGB}{22,107,145}
+\definecolor{warm}{RGB}{184,93,35}
+\definecolor{lightblue}{RGB}{238,246,250}
+\setbeamercolor{structure}{fg=deepblue}
+\setbeamercolor{frametitle}{fg=deepblue,bg=lightblue}
+\setbeamercolor{block title}{fg=white,bg=deepblue}
+\setbeamercolor{block body}{bg=lightblue}
+\setbeamercolor{alerted text}{fg=warm}
+\setbeamertemplate{navigation symbols}{}
+\pdfstringdefDisableCommands{\def\translate#1{#1}}
+\setbeamertemplate{footline}{\leavevmode\hbox{\begin{beamercolorbox}[wd=.78\paperwidth,ht=2.6ex,dp=1.1ex,leftskip=1em]{author in head/foot}\scriptsize FYS4425/9425\quad Reinforcement learning and agentic AI\end{beamercolorbox}\begin{beamercolorbox}[wd=.22\paperwidth,ht=2.6ex,dp=1.1ex,rightskip=1em plus1fil]{date in head/foot}\hfill\scriptsize\insertframenumber/\inserttotalframenumber\end{beamercolorbox}}}
+\setbeamersize{text margin left=8mm,text margin right=8mm}
+\setbeamerfont{frametitle}{size=\large,series=\bfseries}
+\setbeamerfont{block title}{size=\normalsize}
+\setbeamertemplate{itemize items}[circle]
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,keywordstyle=\color{deepblue}\bfseries,commentstyle=\color{gray},stringstyle=\color{warm},showstringspaces=false,breaklines=true,columns=fullflexible,keepspaces=true,frame=single,rulecolor=\color{teal!25},backgroundcolor=\color{lightblue!50},aboveskip=4pt,belowskip=4pt}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\policy}{\pi_\theta}
+\newcommand{\old}{\mathrm{old}}
+\newcommand{\clip}{\operatorname{clip}}
+\newcommand{\src}[1]{\vfill{\tiny\color{gray}#1}}
+\newcommand{\key}[1]{\begin{block}{}#1\end{block}}
+\title{Reinforcement learning and agentic AI}
+\subtitle{From a feedforward neural network to a policy that acts}
+\author{Morten Hjorth-Jensen}
+\institute{University of Oslo\\Department of Physics\\FYS4425/9425}
+\date{Expanded introduction and worked PyTorch example}
+
+\begin{document}
+% Original slide 1; revised slides 1--1
+\begin{frame}[plain]
+\titlepage
+\end{frame}
+
+% Original slide 2; revised slides 2--2
+\begin{frame}{An overview, with one example followed all the way through}
+You already know feedforward networks, backpropagation and gradient descent.
+\begin{enumerate}
+\item Describe a decision problem: what is observed, what can be done, and what counts as success?
+\item Use a neural network to choose an action and predict its future consequences.
+\item Learn from repeated attempts using Proximal Policy Optimization (PPO).
+\item Connect physical control to agents that choose scientific tools.
+\end{enumerate}
+\key{Our running example: choose when to push, brake, or leave a damped oscillator alone.}
+\end{frame}
+
+% Original slide 3; revised slides 3--3
+\begin{frame}{Where this introduction fits in the course}
+\small
+\begin{tabular}{p{.18\textwidth}p{.34\textwidth}p{.38\textwidth}}
+\toprule Material & Main question & Connection in this introduction\\\midrule
+Weeks 1--3 & States, actions, rewards and values & Describe and evaluate decisions\\[5pt]
+Weeks 4--5 & Neural networks for reinforcement learning & Train an actor and a critic\\[5pt]
+Weeks 6--7 & Bayesian inference and exploration & Handle uncertain information\\[5pt]
+Weeks 8--9 & Quantum and other physical applications & Redefine the system and objective\\[5pt]
+Lectures 10--13 & Agentic AI and scientific tools & Choose experiments and tool calls\\\bottomrule
+\end{tabular}
+\medskip
+\textbf{PPO = Proximal Policy Optimization.}\par
+Policy: the decision rule. Optimization: improve its parameters.\par
+Proximal: discourage excessively large changes during an update.
+\src{Course map based on the supplied README and lecture material.}
+\end{frame}
+
+% Original slide 4; revised slides 4--9
+\begin{frame}{From prediction to decisions with consequences}
+\begin{columns}[T]
+\column{.48\textwidth}
+\begin{block}{Supervised learning}
+A training set supplies an input and a desired answer.\medskip\par
+Example: infer an oscillator's position from an image.\medskip\par
+The loss compares the prediction with the supplied target.
+\end{block}
+\column{.48\textwidth}
+\begin{block}{Reinforcement learning (RL)}
+An agent acts on an environment and observes the result.\medskip\par
+Example: choose a force that brings the oscillator towards rest.\medskip\par
+No optimal-force label is supplied. The outcome provides feedback.
+\end{block}
+\end{columns}
+\medskip
+An action changes both the physical system and the next data the agent sees.
+\end{frame}
+
+\begin{frame}{The agent, environment and policy}
+\begin{description}
+\item[Agent] The decision maker. Here it is the controller that selects a force.
+\item[Environment] Everything the agent interacts with. Here it is the oscillator simulator and its reward calculation.
+\item[Policy] The rule used to choose an action from the available information. It may be a formula, a table, or a neural network.
+\end{description}
+\medskip
+An \textbf{interaction step} consists of a decision and its consequence.\par
+An \textbf{episode} is one complete attempt, from a reset to the task's end.
+\key{The policy chooses actions. A learning algorithm changes the policy between batches of experience.}
+\end{frame}
+
+\begin{frame}{The symbols describe one interaction step}
+\small
+\begin{tabular}{p{.17\textwidth}p{.35\textwidth}p{.38\textwidth}}
+\toprule Symbol & Meaning & Oscillator example\\\midrule
+$t$ & Integer decision index & $0,1,\ldots,79$\\[4pt]
+$S_t$ & State before the decision & Position, velocity, time remaining\\[4pt]
+$A_t$ & Action selected at step $t$ & An index selecting one of three forces\\[4pt]
+$R_{t+1}$ & Scalar reward received after acting & Negative cost of this step\\[4pt]
+$S_{t+1}$ & State after the action & Updated position, velocity and clock\\\bottomrule
+\end{tabular}
+\[
+S_t\quad\xrightarrow{\text{choose }A_t}\quad (R_{t+1},S_{t+1}).
+\]
+The reward is indexed $t+1$ because it arrives \emph{after} action $A_t$.\par
+We use capitals for random variables, and lower-case $s,a,r$ for their realized values.
+\end{frame}
+
+\begin{frame}{What does a stochastic policy mean?}
+\[
+\pi_\theta(a\mid s)=\Pr(A_t=a\mid S_t=s).
+\]
+\begin{itemize}
+\item $\pi$ (pi) denotes the policy, not the number $3.14159\ldots$.
+\item The vertical bar means ``given the current state.''
+\item $\theta$ denotes the network's adjustable weights and biases.
+\item For three actions, the policy supplies three nonnegative probabilities that sum to one.
+\end{itemize}
+\medskip
+$A_t\sim\pi_\theta(\cdot\mid S_t)$ means \textbf{draw one action} from that distribution. The dot stands for all possible actions.
+\key{A policy describes how to act. It does not itself specify how to learn.}
+\end{frame}
+
+\begin{frame}{States, observations and the Markov property}
+An \textbf{observation} is the information the agent receives. A \textbf{state} is a description sufficient to predict the next outcome once the action is known.
+\[
+\Pr(S_{t+1},R_{t+1}\mid S_0,A_0,\ldots,S_t,A_t)
+=\Pr(S_{t+1},R_{t+1}\mid S_t,A_t).
+\]
+This is the \textbf{Markov property}: earlier history adds no predictive information once the current state and action are supplied.
+\begin{itemize}
+\item Here, position, velocity and the clock are observed exactly.
+\item With only noisy positions, the agent might need past measurements or an estimated velocity.
+\end{itemize}
+\key{``Sufficient'' describes the information available for a decision. It does not mean that the best decision is already known.}
+\end{frame}
+
+\begin{frame}{The basic ingredients form a decision problem}
+\small
+\begin{tabular}{p{.25\textwidth}p{.65\textwidth}}
+\toprule Ingredient & Meaning\\\midrule
+State space $\mathcal S$ & All allowed descriptions of the system\\[4pt]
+Action space $\mathcal A$ & All allowed choices of the agent\\[4pt]
+Transition law $P$ & How a state and action produce the next state\\[4pt]
+Reward rule & The immediate numerical feedback for an outcome\\[4pt]
+Initial distribution $\mu_0$ & How each episode starts\\[4pt]
+Horizon $H$ and discount $\gamma$ & How long an attempt lasts and how future rewards count\\\bottomrule
+\end{tabular}
+\medskip
+With the Markov property, this is a \textbf{Markov decision process (MDP)}.\par
+The agent seeks a policy that maximizes the expected accumulated reward.
+\end{frame}
+
+% Original slide 5; revised slides 10--12
+\begin{frame}{The external force is a decision variable}
+\begin{columns}[c]
+\column{.50\textwidth}
+\begin{tikzpicture}[scale=.85,>=Latex]
+\draw[thick] (0,0)--(0,1.6);
+\foreach \y in {0,.2,...,1.6}{\draw (-.15,\y-.1)--(0,\y);}
+\draw[decorate,decoration={coil,aspect=.4,segment length=4pt,amplitude=4pt},thick] (0,.9)--(2.3,.9);
+\draw[fill=lightblue,thick] (2.3,.45) rectangle (3.25,1.35);
+\node at (2.78,.9) {$m$};
+\draw[->,very thick,teal] (3.25,.9)--(4.5,.9) node[midway,above] {$f_t$};
+\draw[->] (.3,-.2)--(4.5,-.2) node[right] {$x$};
+\node[align=center] at (2.3,-1.05) {The spring and damping are fixed.\\The controller chooses $f_t$.};
+\end{tikzpicture}
+\column{.48\textwidth}
+\[m\ddot x+b\dot x+kx=f.\]
+$m$: mass, $b$: damping coefficient, $k$: spring constant, $f$: external force.
+\medskip\par
+In dimensionless units, $m=k=1$ and $b=0.15$:
+\[\dot x=v,\qquad \dot v=-x-0.15v+f.\]
+Choose $f_t\in\{-2,0,+2\}$ at each step.
+\end{columns}
+\end{frame}
+
+\begin{frame}{What does ``at rest near the origin'' mean?}
+The desired equilibrium is $(x,v)=(0,0)$ with $f=0$.
+\begin{itemize}
+\item Small $|x|$: the particle is close to the centre.
+\item Small $|v|$: it is moving slowly. Passing through $x=0$ at high speed is not rest.
+\item We want both to become small while avoiding excessive use of force.
+\end{itemize}
+\medskip
+The force can change sign or become zero at every decision. It is \textbf{feedback control}, not a prescribed periodic drive.
+\key{Over a finite horizon, we seek low accumulated error and effort. The chosen reward does not guarantee exact arrival at $(0,0)$ or stability for all future times.}
+\end{frame}
+
+\begin{frame}{Constant forcing, periodic forcing and braking differ}
+\small
+\begin{tabular}{p{.23\textwidth}p{.67\textwidth}}
+\toprule Applied force & Behaviour of the damped oscillator\\\midrule
+$f=0$ & Oscillations decay towards $x=v=0$, relatively slowly for $b=0.15$.\\[7pt]
+$f=f_0$ constant & Transient oscillations decay towards the shifted equilibrium $x=f_0/k$, $v=0$.\\[7pt]
+Periodic forcing & Can sustain a periodic response after the transient.\\[7pt]
+Feedback $f(x,v)$ & Can remove energy and change the approach to equilibrium.\\\bottomrule
+\end{tabular}
+\medskip
+For the continuous equation, with $E=\tfrac12v^2+\tfrac12x^2$,
+\[\frac{dE}{dt}=v\dot v+x\dot x=-0.15v^2+fv.\]
+Choosing a force opposite to the velocity gives $fv<0$ and removes energy. The controller also has to account for position and force cost.
+\end{frame}
+
+% Original slide 6; revised slides 13--13
+\begin{frame}{Two loops: act now, learn between batches}
+\centering
+\begin{tikzpicture}[>=Latex,font=\small,box/.style={draw=teal,rounded corners,fill=lightblue,minimum width=37mm,minimum height=12mm,align=center}]
+\node[box] (p) {Policy network\\choose a force};
+\node[box,right=42mm of p] (e) {Oscillator simulator\\move and calculate reward};
+\draw[->,thick] (p.north east) to[bend left=20] node[above] {action $A_t$ / force $f_t$} (e.north west);
+\draw[->,thick] (e.south west) to[bend left=20] node[below] {next state $S_{t+1}$ and reward $R_{t+1}$} (p.south east);
+\node[box,below=24mm of p] (l) {PPO optimizer\\change network weights};
+\node[box,below=24mm of e] (d) {Stored episodes\\states, actions, rewards};
+\draw[->] (e.south) -- node[right,font=\scriptsize]{record each step} (d.north);
+\draw[->] (d)--node[above]{experience}(l);
+\draw[->,warm,thick] (l.north) -- node[left,align=right,font=\scriptsize]{after collecting\\a batch} (p.south);
+\end{tikzpicture}
+\medskip\par
+The policy weights stay fixed while collecting a batch of episodes.
+\end{frame}
+
+% Original slide 7; revised slides 14--18
+\begin{frame}{Time step, horizon and clock are different quantities}
+\[
+\Delta t=0.1,\qquad H=80,\qquad T=H\Delta t=8.
+\]
+\begin{itemize}
+\item $t=0,1,\ldots,H$: an integer step index. Physical time is $t\Delta t$.
+\item $\Delta t$: duration of one decision interval, in dimensionless time units.
+\item $H$: the number of decisions in one episode. Decisions occur at $t=0,\ldots,79$.
+\item $T$: total duration. The final state is reached at step $80$, after eight time units.
+\end{itemize}
+\medskip
+The clock input is the fraction of the horizon remaining:
+\[\tau_t=1-\frac{t}{H}:\qquad \tau_0=1,\quad\tau_{40}=0.5,\quad\tau_{80}=0.\]
+Here $\tau$ (tau) means remaining time, not a trajectory.
+\end{frame}
+
+\begin{frame}{Why choose 80 decisions?}
+$H=80$ is a \textbf{teaching design choice}, not a constant of nature or a requirement of PPO.
+\begin{itemize}
+\item With $\Delta t=0.1$, it gives a short experiment of duration $T=8$.
+\item The undamped natural period is $2\pi\sqrt{m/k}=2\pi\simeq6.28$ in these units. The episode spans about $1.27$ periods.
+\item Without control, the continuous amplitude envelope decays as $e^{-0.075t}$, so it is still about $e^{-0.6}\simeq0.55$ of its initial envelope at $T=8$.
+\end{itemize}
+\key{This horizon makes the difference between passive damping and active control visible while keeping training inexpensive. Other horizons define different tasks.}
+\end{frame}
+
+\begin{frame}{The simulator advances velocity, then position}
+Given $(x_t,v_t)$ and a selected force $f_t$:
+\begin{align*}
+a_t^{\rm phys}&=-x_t-0.15v_t+f_t, &&\text{acceleration, not action index},\\
+v_{t+1}&=v_t+\Delta t\,a_t^{\rm phys}, &&\text{new velocity},\\
+x_{t+1}&=x_t+\Delta t\,v_{t+1}, &&\text{new position}.
+\end{align*}
+\begin{itemize}
+\item This is a semi-implicit Euler step: position uses the new velocity.
+\item The force is held constant during this decision interval.
+\item These discrete equations define the environment used for every controller comparison.
+\end{itemize}
+\key{For a physical prediction, numerical integration accuracy would also need checking. Here the learning experiment is defined by this discrete simulator.}
+\end{frame}
+
+\begin{frame}{How does an episode start and end?}
+\[
+x_0\sim\mathcal U[-1.5,1.5],\qquad v_0\sim\mathcal U[-1,1],
+\]
+independently. $\mathcal U[a,b]$ is the \textbf{uniform distribution}: equal-length subintervals have equal probability.
+\begin{itemize}
+\item For example, $\Pr(0\leq x_0\leq0.75)=0.75/3=1/4$.
+\item Independence means the sampled position does not determine the sampled velocity.
+\item Each reset draws a fresh starting pair and sets $\tau_0=1$.
+\item Every episode has 80 decisions, even if it reaches a small position and speed earlier.
+\end{itemize}
+\key{After decision 79, reward $R_{80}$ is recorded and the task ends. There are no further rewards in this episode.}
+\end{frame}
+
+\begin{frame}{Why must the state include velocity and time remaining?}
+\textbf{Velocity:} at $x=0.5$, a particle with $v=+1$ is moving away from the origin. A particle with $v=-1$ is moving towards it. The next position and useful force differ.
+\medskip\par
+\textbf{Clock:} the same $(x,v)$ with 80 decisions left offers time to brake and recover. With one decision left, only the next step's cost counts.
+\medskip\par
+Therefore use
+\[
+S_t=(x_t,v_t,\tau_t).
+\]
+With fixed dynamics and full observation, this determines the distribution of future outcomes given subsequent actions, including when rewards stop.
+\key{The physical dynamics need $(x,v)$. The finite-horizon decision problem also needs time remaining, or an explicitly time-dependent policy.}
+\end{frame}
+
+% Original slide 8; revised slides 19--22
+\begin{frame}{Reward is the negative cost of one step}
+\[
+R_{t+1}=-\Delta t\left[x_{t+1}^2+0.1v_{t+1}^2+0.02f_t^2\right].
+\]
+\begin{center}
+\begin{tabular}{lll}
+\toprule Term & What it penalizes & What it encourages\\\midrule
+$x_{t+1}^2$ & Displacement from the origin & Small position error\\[5pt]
+$0.1v_{t+1}^2$ & Residual speed & Settling, not just crossing the origin\\[5pt]
+$0.02f_t^2$ & Actuator effort & Avoiding unnecessary forcing\\\bottomrule
+\end{tabular}
+\end{center}
+\medskip
+All rewards are nonpositive. A reward of $-0.02$ is \textbf{better} than $-0.10$.\par
+The reward is calculated after moving, using the force just applied.
+\end{frame}
+
+\begin{frame}{Why square position, velocity and force?}
+\begin{itemize}
+\item Squaring treats positive and negative errors symmetrically.
+\item Opposite errors cannot cancel: $(-1)^2+1^2=2$, although $-1+1=0$.
+\item Large deviations cost more: doubling an error quadruples its contribution.
+\item Quadratic costs are smooth and familiar from least squares and control theory.
+\end{itemize}
+\medskip
+The weights $1$, $0.1$ and $0.02$ specify the relative priorities. They are chosen for this demonstration, not derived from Newton's law.
+\key{This is not mechanical energy: the velocity weight is different, and force squared measures an effort proxy rather than work $f\,dx$. All variables here are dimensionless.}
+\end{frame}
+
+\begin{frame}{Why multiply the cost by the time step?}
+The intended continuous-time objective is an accumulated cost:
+\[
+C=\int_0^T\!\left[x(t)^2+0.1v(t)^2+0.02f(t)^2\right]dt.
+\]
+Our discrete approximation uses
+\[
+C_{\Delta t}=\sum_{t=0}^{H-1}\Delta t\left[x_{t+1}^2+0.1v_{t+1}^2+0.02f_t^2\right],
+\qquad G_0=-C_{\Delta t}.
+\]
+\small
+Without $\Delta t$, halving the step size over the same duration would roughly double the number of cost terms and hence the total cost.\medskip\par
+For a fixed simulator, multiplying every reward by a positive constant preserves the exact ranking of policies, but can affect neural-network training scales.
+\end{frame}
+
+\begin{frame}{Changing the reward changes what ``good control'' means}
+\small
+\begin{tabular}{p{.35\textwidth}p{.55\textwidth}}
+\toprule Change & Expected pressure on the controller\\\midrule
+Increase the position weight & Return towards the origin more urgently\\[6pt]
+Increase the velocity weight & Penalize fast motion and overshoot more strongly\\[6pt]
+Increase the force weight & Use the actuator less, accepting more residual motion\\[6pt]
+Add a terminal cost & Put extra emphasis on the state at the deadline\\\bottomrule
+\end{tabular}
+\medskip
+Our experiment has no terminal bonus or terminal cost. It sums running costs over the whole episode.
+\key{Small final position and velocity are useful diagnostics, but they are not identical to the objective of minimizing accumulated cost.}
+\end{frame}
+
+% Original slide 9; revised slides 23--24
+\begin{frame}{One action worked out line by line}
+Start at $x_t=1$, $v_t=0$, and choose $f_t=-2$ with $\Delta t=0.1$.
+\begin{align*}
+\text{Acceleration:}\quad &-1-0.15(0)-2=-3,\\
+\text{Velocity:}\quad &v_{t+1}=0+0.1(-3)=-0.30,\\
+\text{Position:}\quad &x_{t+1}=1+0.1(-0.30)=0.97,\\
+\text{Reward:}\quad &R_{t+1}=-0.1\left[0.97^2+0.1(-0.30)^2+0.02(-2)^2\right]\\
+&\phantom{R_{t+1}}=-0.1[0.9409+0.009+0.08]=-0.10299.
+\end{align*}
+The particle has moved closer to the origin, but it now has speed and has used actuator effort.
+\end{frame}
+
+\begin{frame}{Compare all three immediate outcomes}
+\begin{center}
+\begin{tabular}{rrrr}
+\toprule Force $f_t$ & $v_{t+1}$ & $x_{t+1}$ & $R_{t+1}$\\\midrule
+$-2$ & $-0.30$ & $0.97$ & $-0.10299$\\
+$0$ & $-0.10$ & $0.99$ & $-0.09811$\\
+$+2$ & $+0.10$ & $1.01$ & $-0.11011$\\\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+\item With zero force, the spring already accelerates the particle towards the origin.
+\item The inward force $-2$ moves it further, but adds force cost and more speed.
+\item Consequently, zero force has the highest reward \emph{on this one step}.
+\end{itemize}
+\key{This table does not identify the best first action over 80 steps. Its longer-term value depends on the subsequent trajectory and future actions.}
+\end{frame}
+
+% Original slide 10; revised slides 25--28
+\begin{frame}{One feedforward network, two different questions}
+\centering
+\begin{tikzpicture}[>=Latex,box/.style={draw=teal,rounded corners,fill=lightblue,align=center,minimum height=11mm}]
+\node[box,text width=25mm] (s) {Three inputs\\$x/1.5,v/1.5,\tau$};
+\node[box,text width=21mm,right=6mm of s] (h1) {32 neurons\\$\tanh$};
+\node[box,text width=21mm,right=6mm of h1] (h2) {32 neurons\\$\tanh$};
+\node[box,text width=31mm,above right=4mm and 8mm of h2] (a) {Actor head\\3 action scores};
+\node[box,text width=31mm,below right=4mm and 8mm of h2] (v) {Critic head\\1 return estimate};
+\draw[->,thick] (s)--(h1);\draw[->,thick](h1)--(h2);
+\draw[->,thick](h2)--(a);\draw[->,thick](h2)--(v);
+\end{tikzpicture}
+\medskip\par
+\textbf{Actor:} which action should I choose?\par
+\textbf{Critic:} how much total future reward should I expect from here?
+\medskip\par
+\small Scaling $x$ and $v$ by $1.5$ is an input normalization choice, not a physical law or clipping operation. The clock is already between zero and one.
+\end{frame}
+
+\begin{frame}{Why does the actor produce three logits?}
+There are exactly \textbf{three allowed actions}, so the actor produces one real-valued score for each:
+\[
+(z_0,z_1,z_2)\quad\longleftrightarrow\quad(f=-2,\ f=0,\ f=+2).
+\]
+\begin{itemize}
+\item A \textbf{logit} is an unrestricted score before conversion to probabilities.
+\item A logit may be negative. The three logits need not sum to one.
+\item A larger logit gives that action a larger probability after applying softmax.
+\end{itemize}
+\key{Three outputs are needed because there are three choices, not because the state has three components. A five-action controller would need five categorical logits.}
+\end{frame}
+
+\begin{frame}{Why does the critic produce only one value?}
+Let $G_t$ denote the sum of rewards still to come. The critic estimates
+\[
+V^\pi(s)=\E[G_t\mid S_t=s,\ \text{future actions follow }\pi].
+\]
+\begin{itemize}
+\item This is one number for the current state: the expected remaining return.
+\item It averages over the policy's next action and all later actions.
+\item It can be negative, and is not a probability or a proposed force.
+\end{itemize}
+\medskip
+An alternative function $Q^\pi(s,a)$ predicts return for a \emph{specified first action}. It would provide three action-specific values here.
+\key{Our actor outputs three action probabilities. Our state-value critic predicts one expected return. These are different tasks.}
+\end{frame}
+
+\begin{frame}{How shared features feed the two output heads}
+\begin{align*}
+\widetilde s&=(x/1.5,v/1.5,\tau),\\
+h_1&=\tanh(W_1\widetilde s+b_1),\qquad
+h_2=\tanh(W_2h_1+b_2),\\
+z&=W_{\rm actor}h_2+b_{\rm actor}\in\R^3,\\
+V_\phi(s)&=W_{\rm critic}h_2+b_{\rm critic}\in\R.
+\end{align*}
+\small
+$W$ denotes a weight matrix, $b$ a bias vector, and $h_1,h_2$ the learned features. The actor and critic share these hidden layers.\medskip\par
+The symbols $\theta$ and $\phi$ describe the actor and critic parameter sets, which overlap in the shared weights.
+\[
+\underbrace{(3\times32+32)}_{128}+\underbrace{(32\times32+32)}_{1056}
++\underbrace{(32\times3+3)}_{99}+\underbrace{(32\times1+1)}_{33}=1316.
+\]
+\end{frame}
+
+% Original slide 11; revised slides 29--31
+\begin{frame}{An action index is just a label for a force}
+The code labels the three choices $a=0,1,2$. It converts the selected label to a physical force using
+\[
+f=2(a-1).
+\]
+\begin{center}
+\begin{tabular}{ccl}
+\toprule Action index $a$ & Calculation & Applied force\\\midrule
+0 & $2(0-1)=-2$ & Push in the negative $x$ direction\\[5pt]
+1 & $2(1-1)=0$ & Apply no external force\\[5pt]
+2 & $2(2-1)=+2$ & Push in the positive $x$ direction\\\bottomrule
+\end{tabular}
+\end{center}
+This formula is a convenient lookup rule, not an equation of motion.\par
+No applied force still leaves the spring force and damping force active.
+\end{frame}
+
+\begin{frame}{Softmax turns three scores into three probabilities}
+\[
+\pi_\theta(a=j\mid s)=\frac{e^{z_j}}{e^{z_0}+e^{z_1}+e^{z_2}},\qquad j=0,1,2.
+\]
+For the illustrative logits $(-0.2,0.3,0.8)$, the denominator is approximately $4.394$.
+\begin{center}
+\begin{tabular}{crrrr}
+\toprule $a$ & Force & Logit $z_a$ & $e^{z_a}$ & Probability\\\midrule
+0 & $-2$ & $-0.2$ & $0.819$ & $0.186$\\
+1 & $0$ & $0.3$ & $1.350$ & $0.307$\\
+2 & $+2$ & $0.8$ & $2.226$ & $0.506$\\\bottomrule
+\end{tabular}
+\end{center}
+\small Probabilities sum to one before rounding. These are example outputs, not trained predictions at a specified oscillator state.
+\end{frame}
+
+\begin{frame}{Sampling and choosing the largest probability differ}
+For probabilities $(0.186,0.307,0.506)$ at a fixed state:
+\begin{description}
+\item[Sampling] Repeated independent draws select the three actions about $19\%$, $31\%$, and $51\%$ of the time. This permits exploration.
+\item[Greedy choice] Always choose the action with largest probability, here $a=2$, and hence $f=+2$.
+\end{description}
+The greedy choice is written
+\[
+a^*(s)=\arg\max_{a\in\{0,1,2\}}\pi_\theta(a\mid s).
+\]
+\textbf{arg max} returns the maximizing action index ($2$).\par
+\textbf{max} returns its probability ($0.506$), which is not an action.
+\key{Training samples actions. Evaluation reports sampled and greedy execution separately because they can generate different trajectories.}
+\end{frame}
+
+% Original slide 12; revised slides 32--33
+\begin{frame}{Reward describes one step; return describes what follows}
+An episode records a sequence of states, actions and rewards:
+\[
+S_0,A_0,R_1,S_1,A_1,R_2,\ldots,S_{H-1},A_{H-1},R_H,S_H.
+\]
+The \textbf{return} at decision $t$ is
+\[
+G_t=R_{t+1}+\gamma R_{t+2}+\gamma^2R_{t+3}+\cdots
++\gamma^{H-t-1}R_H.
+\]
+\begin{itemize}
+\item $R_{t+1}$: immediate reward from the next transition.
+\item $G_t$: all rewards still to come, including that next reward.
+\item $\gamma$ (gamma): discount factor. If $\gamma<1$, later rewards receive less weight.
+\end{itemize}
+\key{We use $\gamma=1$: every cost during the eight-unit episode has equal weight, irrespective of when it occurs.}
+\end{frame}
+
+\begin{frame}{Compute returns backwards after an episode}
+Consider an illustrative three-decision episode, with rewards $-0.10,-0.05,-0.02$ and $\gamma=1$.
+\begin{align*}
+G_3&=0 &&\text{the task has ended},\\
+G_2&=R_3+G_3=-0.02 &&\text{only the last reward remains},\\
+G_1&=R_2+G_2=-0.05-0.02=-0.07,\\
+G_0&=R_1+G_1=-0.10-0.07=-0.17.
+\end{align*}
+The general recursion is
+\[G_t=R_{t+1}+\gamma G_{t+1},\qquad G_H=0.\]
+\small These numbers illustrate the arithmetic, not a measured oscillator trajectory.\par
+An earlier action is assessed using later rewards as well as its immediate reward.
+\end{frame}
+
+% Original slide 13; revised slides 34--35
+\begin{frame}{The objective averages over many possible episodes}
+Let $\zeta$ (zeta) denote a complete trajectory. We reserve $\tau_t$ for the clock.
+\[
+J(\theta)=\E_{\zeta\sim p_\theta}[G_0]
+=\E_{\zeta\sim p_\theta}\!\left[\sum_{t=0}^{H-1}R_{t+1}\right].
+\]
+\begin{itemize}
+\item $p_\theta$ is the trajectory distribution induced by the starting-state distribution, policy and dynamics.
+\item $\E$ means an average over repeated episodes, including different initial states and sampled actions.
+\item $J$ is the expected performance. Training adjusts $\theta$ to increase it.
+\end{itemize}
+\key{Even a deterministic simulator generates varying episodes when starting states and actions are sampled.}
+\end{frame}
+
+\begin{frame}{What do sampled episodes tell us?}
+From $N$ episodes, estimate expected return by
+\[
+\widehat J=\frac1N\sum_{i=1}^NG_0^{(i)}.
+\]
+The hat means ``estimated from finite data.'' The superscript $(i)$ labels an episode.
+\medskip\par
+Illustration: returns $-1.0,-0.4,-0.7$ give a mean of $-0.7$.
+\begin{itemize}
+\item One unusually easy starting state can produce a good return by chance.
+\item Training needs repeated interactions with varied starts.
+\item Evaluation uses a separate, fixed collection of starts so controllers face the same problems.
+\end{itemize}
+\key{We maximize expected return, without being given a list of correct actions.}
+\end{frame}
+
+% Original slide 14; revised slides 36--36
+\begin{frame}{Where this method sits in reinforcement learning}
+\small
+\begin{tabular}{p{.23\textwidth}p{.30\textwidth}p{.37\textwidth}}
+\toprule Method & Learned quantity & How it supports decisions\\\midrule
+Value-based methods & $Q(s,a)$: expected return for each state--action pair & Compare action values\\[6pt]
+Policy-gradient methods & $\pi_\theta(a\mid s)$: action probabilities & Change probabilities to improve return\\[6pt]
+Actor--critic methods & A policy plus a value estimate & Use a critic to help train the actor\\[6pt]
+PPO-Clip in this example & Actor and state-value critic & Reuse a batch with a clipped actor objective\\\bottomrule
+\end{tabular}
+\medskip
+Later lectures introduce \textbf{Monte Carlo} estimates from completed episodes and \textbf{temporal-difference} estimates that also use a prediction of the next state's value.
+\end{frame}
+
+% Original slide 15; revised slides 37--39
+\begin{frame}{The actor learns by changing action probabilities}
+Suppose action $a$ was selected in state $s$, and the subsequent outcome was better than expected.
+\begin{enumerate}
+\item Evaluate how the network assigned probability to that recorded action.
+\item Increase that probability a little when the outcome was better than expected.
+\item Decrease it a little when the outcome was worse than expected.
+\end{enumerate}
+\medskip
+For a fixed training signal $w$, a simple actor loss for one sample is
+\[\ell_{\rm actor}=-w\log\pi_\theta(a\mid s).\]
+If $w>0$, minimizing this loss favours a larger probability. If $w<0$, the tendency reverses.
+\key{Backpropagation differentiates the log probability of the recorded action. It does not differentiate through the discrete draw.}
+\end{frame}
+
+\begin{frame}{Why does a log probability appear?}
+For a discrete outcome $y$ with parameter-dependent probability $p_\theta(y)$ and fixed score $F(y)$:
+\begin{align*}
+J(\theta)&=\sum_y p_\theta(y)F(y),\\
+\nabla_\theta J&=\sum_y F(y)\nabla_\theta p_\theta(y)\\
+&=\sum_y p_\theta(y)F(y)\nabla_\theta\log p_\theta(y)\\
+&=\E[F(y)\nabla_\theta\log p_\theta(y)].
+\end{align*}
+We used $\nabla p=p\nabla\log p$. The symbol $\nabla_\theta$ means derivatives with respect to the parameters.
+\medskip\par
+The same identity applies to trajectories, replacing a sum by an integral where needed. It lets us estimate a gradient from sampled outcomes.
+\end{frame}
+
+\begin{frame}{For a trajectory, differentiate only the policy factors}
+\small
+For $\zeta=(s_0,a_0,r_1,s_1,\ldots,r_H,s_H)$,
+\[
+p_\theta(\zeta)=\mu_0(s_0)\prod_{t=0}^{H-1}
+\pi_\theta(a_t\mid s_t)P(s_{t+1},r_{t+1}\mid s_t,a_t).
+\]
+$\mu_0$ is the initial distribution. $P$ is the environment's transition law, including the reward. Neither depends on the policy parameters.
+\[
+\nabla_\theta\log p_\theta(\zeta)=\sum_{t=0}^{H-1}\nabla_\theta\log\pi_\theta(a_t\mid s_t).
+\]
+For our $\gamma=1$ objective, causality then gives
+\[
+\nabla_\theta J=\E\left[\sum_{t=0}^{H-1}G_t\nabla_\theta\log\pi_\theta(A_t\mid S_t)\right].
+\]
+\key{Past rewards cannot be changed by the current action. In expectation, only rewards from that action onward are needed.}
+\end{frame}
+
+% Original slide 16; revised slides 40--41
+\begin{frame}{The critic supplies a reference level for each state}
+Some starting states are easy and others are difficult. Raw returns mix action quality with state difficulty.
+\medskip\par
+The critic predicts $V_\phi(s)$, the expected remaining return under the policy. Compare a realized return with the prediction made before the update:
+\[
+\widehat A_t=G_t-V_{\phi_{\old}}(S_t).
+\]
+\begin{itemize}
+\item $\widehat A_t$: sampled \textbf{advantage}, an estimate of ``better or worse than expected.''
+\item $\old$: parameters frozen when the batch was collected.
+\item This is a noisy learning signal, not proof that one action is always best.
+\end{itemize}
+\key{The action $A_t$ and the advantage $\widehat A_t$ are different quantities despite sharing the letter A.}
+\end{frame}
+
+\begin{frame}{Why subtracting a state baseline is legitimate}
+For a fixed state $s$, subtract a number $b(s)$ that does not depend on the sampled action:
+\begin{align*}
+\E_{a\sim\pi_\theta}[b(s)\nabla_\theta\log\pi_\theta(a\mid s)]
+&=b(s)\sum_a\nabla_\theta\pi_\theta(a\mid s)\\
+&=b(s)\nabla_\theta 1=0.
+\end{align*}
+\begin{itemize}
+\item Probabilities sum to one, so their derivatives sum to zero.
+\item Thus a state-dependent baseline leaves the expected actor gradient unchanged.
+\item A useful baseline can reduce the variability of the sampled gradient.
+\end{itemize}
+\key{During the actor update, hold the old critic prediction fixed. The critic learns through its own loss.}
+\end{frame}
+
+% Original slide 17; revised slides 42--43
+\begin{frame}{A negative return can still be better than expected}
+Suppose the old critic predicts $V_{\old}(S_t)=-1.10$.
+\begin{center}
+\begin{tabular}{rrl}
+\toprule Return $G_t$ & Advantage $G_t-(-1.10)$ & Unnormalized actor tendency\\\midrule
+$-0.70$ & $+0.40$ & Increase the recorded action's probability\\[6pt]
+$-1.60$ & $-0.50$ & Decrease the recorded action's probability\\\bottomrule
+\end{tabular}
+\end{center}
+For the first row, a total cost of $0.70$ is better than the predicted cost of $1.10$.
+\medskip\par
+The baseline distinguishes better and worse outcomes even though all rewards and returns are nonpositive.
+\key{The learning signal compares the outcome with an expectation. It is not the sign of the reward alone.}
+\end{frame}
+
+\begin{frame}{A numerical look at one actor-gradient contribution}
+Suppose $\pi=(0.2,0.3,0.5)$, action $a=2$ was sampled, and $\widehat A=+0.4$.
+For softmax logits $z_j$,
+\[
+\frac{\partial\log\pi(a\mid s)}{\partial z_j}
+=\mathbf 1_{j=a}-\pi(j\mid s).
+\]
+$\mathbf 1_{j=a}$ is one if $j=a$ and zero otherwise. Therefore
+\[
+\nabla_z\log\pi(2\mid s)=(-0.2,-0.3,0.5),
+\qquad \widehat A\nabla_z\log\pi=(-0.08,-0.12,0.20).
+\]
+\small Gradient ascent on this isolated contribution raises the selected action's logit relative to the others. A negative advantage reverses the direction.\medskip\par
+Actual training averages many samples and updates shared network weights, so an individual state's probability need not change exactly this way.
+\end{frame}
+
+% Original slide 18; revised slides 44--45
+\begin{frame}{Training the critic is a regression problem}
+Each stored state is paired with the return observed after visiting it:
+\[
+(S_t,G_t),\qquad
+L_V(\phi)=\frac1B\sum_{i=1}^{B}[V_\phi(s_i)-g_i]^2.
+\]
+$B$ is the number of transitions in the minibatch. Index $i$ labels a stored transition, which may come from any episode.
+\medskip\par
+Example: prediction $-1.10$, target $-0.70$:
+\[
+\ell_V=(-1.10+0.70)^2=0.16,\qquad
+\frac{\partial\ell_V}{\partial V}=2(-0.40)=-0.80.
+\]
+Gradient descent increases this prediction towards the target.
+\key{The environment computes the reward. The critic learns to predict accumulated rewards.}
+\end{frame}
+
+\begin{frame}{Which quantities stay fixed during an update?}
+\small
+\begin{tabular}{p{.44\textwidth}p{.46\textwidth}}
+\toprule Stored and fixed & Recomputed with current weights\\\midrule
+State, selected action and reward & Current action probabilities\\[5pt]
+Old action probability and old value & Current value prediction\\[5pt]
+Observed return $G_t$ & Actor loss and critic loss\\[5pt]
+Advantage from the collected batch & Gradients for the next optimizer step\\\bottomrule
+\end{tabular}
+\medskip
+Targets remain fixed so the network learns from the same recorded experience throughout the update. The data are detached from the gradient calculation.
+\key{We evaluate the stored action again under the current policy. Drawing a new action would attach an old outcome to the wrong decision.}
+\end{frame}
+
+% Original slide 19; revised slides 46--48
+\begin{frame}{Why does PPO compare old and current probabilities?}
+Collect a batch using $\pi_{\old}$. Then take several optimizer steps on that batch. After the first step, the current policy differs from the one that generated the actions.
+\[
+\rho_t(\theta)=\frac{\pi_\theta(A_t\mid S_t)}{\pi_{\old}(A_t\mid S_t)}.
+\]
+\begin{center}
+\begin{tabular}{rrrl}
+\toprule Old probability & Current probability & Ratio $\rho_t$ & Meaning\\\midrule
+$0.20$ & $0.20$ & $1.0$ & Unchanged\\
+$0.20$ & $0.26$ & $1.3$ & $30\%$ relative increase\\
+$0.20$ & $0.14$ & $0.7$ & $30\%$ relative decrease\\\bottomrule
+\end{tabular}
+\end{center}
+The comparison concerns the \emph{same action at the same stored state}. The old probability remains fixed throughout the batch update.
+\end{frame}
+
+\begin{frame}{The implementation standardizes actor advantages}
+First calculate raw advantages $\widehat A_i=g_i-V_{\old}(s_i)$ over the full collected batch of $N_{\rm batch}$ transitions. Then form
+\[
+\overline A=\frac1{N_{\rm batch}}\sum_i\widehat A_i,
+\qquad
+\widetilde A_i=\frac{\widehat A_i-\overline A}{\sigma_A+10^{-8}}.
+\]
+$\sigma_A$ is the batch standard deviation, using divisor $N_{\rm batch}$. The small constant prevents division by zero.
+\begin{itemize}
+\item $\widetilde A$ is the fixed actor signal used by the code and the following PPO equations.
+\item Centering and scaling make the actor's numerical scale more consistent across batches.
+\item The critic still fits the original returns $g_i$, not normalized targets.
+\end{itemize}
+\small This is an optimization heuristic. Centering can change individual signs and is distinct from the exact state-baseline identity.
+\end{frame}
+
+\begin{frame}{The probability ratio defines a local objective}
+Before clipping, the actor's batch objective is
+\[
+L^{\rm ratio}(\theta)=\frac1B\sum_{i=1}^B\rho_i(\theta)\widetilde A_i.
+\]
+\begin{itemize}
+\item Positive $\widetilde A_i$: increasing the action's probability increases this term.
+\item Negative $\widetilde A_i$: decreasing the probability increases this term.
+\item At the old parameters, every $\rho_i=1$.
+\end{itemize}
+\medskip
+This is a \textbf{surrogate}: a convenient local objective built from stored states and outcomes. It is not a new measurement of the current policy's full return.
+\key{The action ratio alone does not correct every change in the distribution of future states. Reusing the batch too aggressively can be misleading.}
+\end{frame}
+
+% Original slide 20; revised slides 49--51
+\begin{frame}{Clipping removes the incentive for overly large changes}
+With $\epsilon=0.2$, define
+\[
+\clip(\rho,0.8,1.2)=
+\begin{cases}
+0.8,&\rho<0.8,\\
+\rho,&0.8\leq\rho\leq1.2,\\
+1.2,&\rho>1.2.
+\end{cases}
+\]
+PPO uses the smaller of two objective terms for each stored sample:
+\[
+\ell_i^{\rm clip}=\min\!\left(\rho_i\widetilde A_i,
+\clip(\rho_i,0.8,1.2)\widetilde A_i\right).
+\]
+\small The minimum prevents clipping from hiding a change that makes the objective worse. We \emph{maximize} the average of these terms.
+\src{PPO clipped objective: Schulman et al. (2017), Eq. (7).}
+\end{frame}
+
+\begin{frame}{Positive advantage: stop rewarding a large increase}
+Take $\widetilde A=+1$ and an old probability of $0.20$.
+\begin{center}
+\begin{tabular}{rrrr}
+\toprule Current probability & $\rho$ & $\rho\widetilde A$ & PPO term\\\midrule
+$0.20$ & $1.0$ & $1.0$ & $1.0$\\
+$0.24$ & $1.2$ & $1.2$ & $1.2$\\
+$0.30$ & $1.5$ & $1.5$ & $1.2$\\
+$0.10$ & $0.5$ & $0.5$ & $0.5$\\\bottomrule
+\end{tabular}
+\end{center}
+Beyond a $20\%$ relative increase, this sample gives no further incentive to increase its probability. Reducing the probability still lowers the objective.
+\key{The $20\%$ refers to a probability ratio. It does not mean adding 0.20 to the action probability.}
+\end{frame}
+
+\begin{frame}{Negative advantage: stop rewarding a large decrease}
+Take $\widetilde A=-1$ and an old probability of $0.20$.
+\begin{center}
+\begin{tabular}{rrrr}
+\toprule Current probability & $\rho$ & $\rho\widetilde A$ & PPO term\\\midrule
+$0.20$ & $1.0$ & $-1.0$ & $-1.0$\\
+$0.16$ & $0.8$ & $-0.8$ & $-0.8$\\
+$0.10$ & $0.5$ & $-0.5$ & $-0.8$\\
+$0.30$ & $1.5$ & $-1.5$ & $-1.5$\\\bottomrule
+\end{tabular}
+\end{center}
+Since we maximize, $-0.8$ is better than $-1.0$. Beyond a $20\%$ relative decrease there is no further incentive from this sample.
+\key{An increase in the probability of a negative-advantage action remains penalized. This is why PPO takes the minimum, not simply the clipped ratio.}
+\end{frame}
+
+% Original slide 21; revised slides 52--53
+\begin{frame}{Read the clipping graph for positive advantage}
+\begin{columns}[c]
+\column{.62\textwidth}
+\includegraphics[width=\linewidth]{figures/clipping_positive_explained.pdf}
+\column{.36\textwidth}\small
+Horizontal axis: current action probability divided by old probability.\medskip\par
+Vertical axis: this sample's objective term. Higher is better.\medskip\par
+At $\rho=1$, the policy has not changed. The blue line becomes flat at $\rho=1.2$.
+\end{columns}
+\key{The plateau means no additional benefit in this sample's objective from increasing its probability further.}
+\end{frame}
+
+\begin{frame}{Read the clipping graph for negative advantage}
+\begin{columns}[c]
+\column{.62\textwidth}
+\includegraphics[width=\linewidth]{figures/clipping_negative_explained.pdf}
+\column{.36\textwidth}\small
+The advantage is now negative. Moving left initially improves the objective.\medskip\par
+The plateau is on the left, below $\rho=0.8$.\medskip\par
+Moving right makes the objective more negative and therefore worse.
+\end{columns}
+\key{Clipping does not impose a hard probability bound. Other samples and shared losses can still move this probability beyond the plateau.}
+\end{frame}
+
+% Original slide 22; revised slides 54--56
+\begin{frame}{Entropy encourages continued exploration}
+For action probabilities $p_0,p_1,p_2$, define the categorical entropy
+\[
+\mathcal H(p)=-\sum_{a=0}^2p_a\log p_a.
+\]
+\begin{center}
+\begin{tabular}{lll}
+\toprule Probabilities & Entropy & Interpretation\\\midrule
+$(1/3,1/3,1/3)$ & $\log3\simeq1.099$ & Maximum randomness\\[5pt]
+$(1,0,0)$ & $0$ & Fully deterministic choice\\\bottomrule
+\end{tabular}
+\end{center}
+Use natural logarithms and the limiting convention $0\log0=0$.
+\medskip\par
+A small entropy bonus discourages premature concentration on a single action. It does not guarantee useful exploration or accurate uncertainty estimates.
+\end{frame}
+
+\begin{frame}{Combine the actor and critic objectives into one loss}
+The optimizer minimizes
+\[
+\mathcal L=-\underbrace{\frac1B\sum_i\ell_i^{\rm clip}}_{L^{\rm clip}}
++c_VL_V-c_H\frac1B\sum_i\mathcal H(\pi_\theta(\cdot\mid s_i)).
+\]
+\begin{center}
+\begin{tabular}{ll}
+\toprule Term & Why this sign?\\\midrule
+$-L^{\rm clip}$ & Minimization should increase the actor objective\\[5pt]
+$c_VL_V$, $c_V=0.5$ & Reduce squared value-prediction errors\\[5pt]
+$-c_H\mathcal H$, $c_H=0.01$ & Reward some remaining action randomness\\\bottomrule
+\end{tabular}
+\end{center}
+Both heads and their shared hidden layers receive gradients. The coefficient values are settings of this demonstration, not universal PPO constants.
+\end{frame}
+
+\begin{frame}{Three different controls on the update}
+\small
+\begin{tabular}{p{.28\textwidth}p{.62\textwidth}}
+\toprule Mechanism & What it controls\\\midrule
+PPO ratio clipping & Removes some incentives for large relative action-probability changes\\[7pt]
+Gradient-norm clipping at $0.5$ & Rescales the combined gradient when its Euclidean norm is too large\\[7pt]
+KL stopping at $0.02$ & Stops later epochs when the measured change in policy distributions on stored states is too large\\\bottomrule
+\end{tabular}
+\medskip
+KL means \textbf{Kullback--Leibler divergence}. It is zero for identical distributions and nonnegative otherwise. Its formula is in the supplement.
+\key{The last epoch is not undone. These mechanisms do not guarantee improved return or a strict bound on the final policy change.}
+\end{frame}
+
+% Original slide 23; revised slides 57--58
+\begin{frame}{Collect one batch of experience}
+\begin{enumerate}
+\item Freeze the current policy for data collection.
+\item Run 32 episodes, each with 80 decisions, from independently sampled starts.
+\item At each step store the state, sampled action, old action probability, old value prediction and reward.
+\item At the end of each episode compute returns backwards.
+\item Form advantages and standardize them over the collected batch.
+\end{enumerate}
+\[
+N_{\rm batch}=32\times80=2560\quad\text{stored transitions}.
+\]
+\key{One transition is one decision and its observed consequence. The batch contains complete episodes, so no continuation value is needed after their terminal states.}
+\end{frame}
+
+\begin{frame}{Use the batch, then collect fresh experience}
+\begin{enumerate}
+\item Shuffle the 2560 transitions and divide them into minibatches of 256.
+\item For each minibatch, compute current probabilities and values for its stored states and actions.
+\item Calculate the combined loss, backpropagate, and take an Adam step.
+\item One complete pass is an \textbf{epoch}: here it has $2560/256=10$ minibatches.
+\item Use up to four epochs, then discard the batch and collect a new one.
+\end{enumerate}
+\medskip
+One \textbf{training iteration} is a collection stage followed by this update stage. There are up to 40 optimizer steps per iteration, with earlier stopping if the KL threshold is exceeded.
+\key{PPO uses data from a recent policy with limited reuse. This example has no long-lived replay buffer.}
+\end{frame}
+
+% Original slide 24; revised slides 59--59
+\begin{frame}[fragile]{The simulator code follows the three equations}
+\begin{lstlisting}
+# action contains labels 0, 1, or 2
+f = 2.0 * (action - 1)
+v_next = v + dt * (-x - 0.15 * v + f)
+x_next = x + dt * v_next
+reward = -dt * (x_next**2 + 0.1*v_next**2
+                + 0.02*f**2)
+\end{lstlisting}
+\begin{itemize}
+\item The first line converts an action label into a force.
+\item The next two lines update velocity and position in that order.
+\item The last expression computes the reward after the move.
+\end{itemize}
+\small This excerpt shows the numerical core of the supplied simulator. Clock updates, vectorization over episodes, and terminal checks surround it in the full program.
+\end{frame}
+
+% Original slide 25; revised slides 60--60
+\begin{frame}[fragile]{The actor and critic are ordinary PyTorch layers}
+\begin{lstlisting}
+self.features = nn.Sequential(
+    nn.Linear(3, 32), nn.Tanh(),
+    nn.Linear(32, 32), nn.Tanh())
+self.actor = nn.Linear(32, 3)
+self.critic = nn.Linear(32, 1)
+
+h = self.features(obs)
+dist = Categorical(logits=self.actor(h))
+value = self.critic(h).squeeze(-1)
+\end{lstlisting}
+\small
+\texttt{obs} contains the three normalized inputs for each state.\par
+\texttt{Categorical} converts logits to a discrete action distribution.\par
+\texttt{squeeze(-1)} removes the final size-one dimension from the value output.\medskip\par
+For a batch of $B$ states, logits have shape $(B,3)$ and values have shape $(B,)$. $B$ is the number of examples, not a new feature.
+\end{frame}
+
+% Original slide 26; revised slides 61--61
+\begin{frame}[fragile]{Record a decision while the policy is frozen}
+\begin{lstlisting}
+with torch.no_grad():
+    dist, value = model(state)
+    action = dist.sample()
+    old_logp = dist.log_prob(action)
+    next_state, reward, done = env.step(action.numpy())
+\end{lstlisting}
+\begin{itemize}
+\item \texttt{no\_grad} avoids building a derivative graph during simulation.
+\item \texttt{action} is the selected index, while \texttt{old\_logp} records its log probability.
+\item Store the current state, action, old value and log probability, and the resulting reward.
+\item Continue from \texttt{next\_state} until the true end of the episode.
+\end{itemize}
+\key{The training loss later evaluates these same states and actions with gradients enabled.}
+\end{frame}
+
+% Original slide 27; revised slides 62--62
+\begin{frame}[fragile]{The PPO code implements the two competing terms}
+\begin{lstlisting}
+dist, value = model(stored_states)
+new_logp = dist.log_prob(stored_actions)
+ratio = (new_logp - old_logp).exp()
+raw = ratio * advantage
+limited = ratio.clamp(0.8, 1.2) * advantage
+actor_loss = -torch.minimum(raw, limited).mean()
+value_loss = (value - target_return).square().mean()
+loss = actor_loss + 0.5*value_loss - 0.01*dist.entropy().mean()
+\end{lstlisting}
+\small
+Here \texttt{advantage} is the fixed standardized advantage $\widetilde A$.\par
+The exponential of the difference of log probabilities equals their probability ratio.\medskip\par
+Then call \texttt{zero\_grad()}, \texttt{loss.backward()}, gradient clipping, and \texttt{optimizer.step()}. The stored targets and old probabilities stay fixed.
+\end{frame}
+
+% Original slide 28; revised slides 63--63
+\begin{frame}{What exactly produced the reported results?}
+\small
+\begin{tabular}{p{.41\textwidth}p{.49\textwidth}}
+\toprule Setting & Value\\\midrule
+Architecture & 3--32--32 hidden network, 3 actor logits, 1 critic value\\
+Independent training seeds & 7, 19, 42; all final policies reported\\
+Data per iteration & 32 episodes $\times$ 80 steps = 2560 transitions\\
+Training budget per seed & 120 iterations = 307200 transitions\\
+Optimizer & Adam, learning rate $3\times10^{-4}$\\
+Batch reuse & Up to 4 epochs, minibatches of 256\\
+Return estimate & Completed episodes, $\gamma=1$\\
+Validation / final test & Separate fixed collections of 128 / 256 starts\\
+Physics & Deterministic simulator, exact observations\\\bottomrule
+\end{tabular}
+\medskip
+A random \textbf{seed} initializes a reproducible sequence of random choices. Different training seeds test sensitivity to initialization and sampled experience.
+\end{frame}
+
+% Original slide 29; revised slides 64--65
+\begin{frame}{How to read a learning curve}
+\begin{itemize}
+\item Horizontal axis: number of training transitions, not physical time within one episode.
+\item Vertical axis: mean return on a separate collection of 128 validation starts. Higher, meaning less negative, is better.
+\item Each solid curve follows one training seed as its network changes.
+\item Dashed lines show fixed reference controllers. They do not learn during this experiment.
+\end{itemize}
+\medskip
+Validation monitors progress. Final testing uses a different set of 256 starts after training ends.
+\key{All three policies are evaluated at the final scheduled iteration. We do not select the most favourable seed or checkpoint.}
+\end{frame}
+
+\begin{frame}{The learning curves show improvement during training}
+\centering
+\includegraphics[width=.88\textwidth,height=.64\textheight,keepaspectratio]{figures/learning_curves.pdf}
+\par\small
+The rapid rise means accumulated cost decreases. The later plateau means improvements on this validation collection become small.\par
+Three runs illustrate variability, but do not establish universal reliability.
+\end{frame}
+
+% Original slide 30; revised slides 66--68
+\begin{frame}{Which policies are being compared?}
+\small
+\begin{tabular}{p{.25\textwidth}p{.65\textwidth}}
+\toprule Policy & Decision rule at every step\\\midrule
+Uniform random & Choose each of $-2,0,+2$ with probability $1/3$\\[6pt]
+No force & Always choose $f=0$; spring and damping remain active\\[6pt]
+Quantized feedback & Calculate $f_{\rm desired}=-2x-2v$ and choose the nearest allowed force\\[6pt]
+PPO sampled & Draw a force according to the trained actor's probabilities\\[6pt]
+PPO greedy & Select the actor's most probable force\\\bottomrule
+\end{tabular}
+\medskip
+Example for fixed feedback: $(x,v)=(0.5,0.25)$ gives $f_{\rm desired}=-1.5$, so the nearest allowed force is $-2$.
+\key{Every policy uses the same simulator, force set, horizon, reward and test starts. The fixed feedback coefficients have not been optimized.}
+\end{frame}
+
+\begin{frame}{What do the two performance columns measure?}
+For test episode $i$, let $G_0^{(i)}$ be its total reward and $(x_H^{(i)},v_H^{(i)})$ its final state.
+\[
+\text{Mean return}=\frac1{256}\sum_{i=1}^{256}G_0^{(i)},
+\qquad
+r_H^{(i)}=\sqrt{(x_H^{(i)})^2+(v_H^{(i)})^2}.
+\]
+\begin{itemize}
+\item Mean return measures the whole episode, including force effort. Higher is better.
+\item Mean final radius is the average of $r_H^{(i)}$. Smaller is better.
+\item The radius is a distance in the dimensionless $(x,v)$ plane, not a spatial radius or a reward term.
+\end{itemize}
+\key{For example, $(x_H,v_H)=(0.06,0.08)$ gives $r_H=0.10$. A small position alone is not sufficient if the speed is large.}
+\end{frame}
+
+\begin{frame}{Interpret the held-out test comparison}
+\small
+\input{results/test_table.tex}
+\medskip
+PPO sampled has mean return about $-0.563$, versus $-2.760$ for no force. Thus its mean accumulated cost is smaller on this test.\medskip\par
+The $\pm$ is the sample standard deviation of \textbf{three training-seed means}, not a confidence interval or the variation across 256 episodes. Final radii for PPO are also averaged across the three seeds.
+\key{PPO outperforms this fixed feedback rule here. Comparing with a tuned classical controller would require another experiment.}
+\end{frame}
+
+% Original slide 31; revised slides 69--71
+\begin{frame}{One trajectory: follow position as physical time passes}
+\begin{columns}[c]
+\column{.66\textwidth}
+\includegraphics[width=\linewidth]{figures/trajectory_x_explained.pdf}
+\column{.32\textwidth}\small
+All controllers start at $(x_0,v_0)=(1.2,0.6)$.\medskip\par
+Horizontal axis: physical time within one episode, from 0 to 8.\medskip\par
+Vertical axis: displacement from the origin. Crossing zero is not by itself settling.
+\end{columns}
+\medskip
+\small The no-force curve keeps oscillating. The controlled curves bring position closer to zero sooner. This is one fixed illustrative episode.
+\end{frame}
+
+\begin{frame}{The velocity plot tells us whether motion has settled}
+\begin{columns}[c]
+\column{.66\textwidth}
+\includegraphics[width=\linewidth]{figures/trajectory_v_explained.pdf}
+\column{.32\textwidth}\small
+Same episode and colour labels as the position plot.\medskip\par
+Positive velocity means motion towards increasing $x$. Negative velocity means motion towards decreasing $x$.\medskip\par
+Settling requires both $x$ and $v$ to remain small.
+\end{columns}
+\medskip
+\small The trained policy shown here is seed 7 with sampled actions. Small residual motion is compatible with the finite-horizon cost and stochastic execution.
+\end{frame}
+
+\begin{frame}{The applied force changes throughout the episode}
+\begin{columns}[c]
+\column{.66\textwidth}
+\includegraphics[width=\linewidth]{figures/trajectory_force_explained.pdf}
+\column{.32\textwidth}\small
+This is the PPO force sequence for the same episode.\medskip\par
+Each step chooses $-2$, $0$, or $+2$.\medskip\par
+The force is held fixed for one interval of length $0.1$, then reconsidered.
+\end{columns}
+\key{Feedback can brake the oscillator and then stop applying force. This is different from driving it with a fixed nonzero or periodic force.}
+\end{frame}
+
+% Original slide 32; revised slides 72--75
+\begin{frame}{A policy map asks what the network would do at each state}
+\begin{enumerate}
+\item Fix the clock, here $\tau=1$, meaning the beginning of an episode.
+\item Pick a position $x$ and velocity $v$ from a grid.
+\item Feed $(x/1.5,v/1.5,1)$ into the trained network.
+\item Record its three action probabilities at that point.
+\item Repeat over the grid and colour each point by a chosen summary.
+\end{enumerate}
+\medskip
+Both axes are \textbf{state coordinates}: horizontal is position, vertical is velocity. Neither axis is time.
+\key{A policy map is not a trajectory. Its diagonal bands are boundaries between choices, not paths followed by the oscillator.}
+\end{frame}
+
+\begin{frame}{First map: colour identifies the most likely force}
+\begin{columns}[c]
+\column{.56\textwidth}
+\includegraphics[width=\linewidth,height=.67\textheight,keepaspectratio]{figures/policy_force_explained.pdf}
+\column{.42\textwidth}\small
+\textcolor{blue}{Blue}: greedy force $-2$.\par
+White: greedy force $0$.\par
+\textcolor{warm}{Orange}: greedy force $+2$.\medskip\par
+Point A: $x>0$, $v>0$, moving away on the right. The network favours a negative force.\medskip\par
+Point B: $x<0$, $v<0$, moving away on the left. It favours a positive force.\medskip\par
+Point C is the origin: zero force is most likely.
+\end{columns}
+\end{frame}
+
+\begin{frame}{Second map: colour shows how concentrated the policy is}
+\begin{columns}[c]
+\column{.56\textwidth}
+\includegraphics[width=\linewidth,height=.67\textheight,keepaspectratio]{figures/policy_probability_explained.pdf}
+\column{.42\textwidth}\small
+Each colour represents $p_{\max}=\max_a\pi_\theta(a\mid s)$.\medskip\par
+Near 1: one action dominates.\par
+Near $1/3$: all three actions have similar probabilities.\medskip\par
+Dark bands occur where leading actions compete. This can include a tie between two actions near probability $1/2$.\medskip\par
+This colour is \emph{not} the probability that the decision is correct or that control succeeds.
+\end{columns}
+\end{frame}
+
+\begin{frame}{Read the network's outputs at three marked points}
+\begin{center}
+\small\input{results/policy_map_points.tex}
+\end{center}
+\medskip
+These are actual outputs of the retained seed-7 network at $\tau=1$. Probabilities are rounded to three decimals.
+\begin{itemize}
+\item Point A has the largest probability on $f=-2$; this determines its colour in the first map.
+\item Point C has $p(f=0)\simeq0.968$, but sampling can still select a nonzero force.
+\item The second map shows only the largest probability, not which action produced it.
+\end{itemize}
+\key{The maps show one clock value and one trained network. They do not prove that it acts optimally, or that all displayed states were well covered during training.}
+\note{The velocity grid extends to plus or minus 1.5, while initial velocities were sampled between plus or minus 1. Later states may exceed the initial interval. At tau=1 these outer velocity points are outside the initial distribution.}
+\end{frame}
+
+% Original slide 33; revised slides 76--76
+\begin{frame}{What this example establishes, and what to test next}
+\begin{itemize}
+\item A small feedforward network learns useful sequential decisions from rewards.
+\item Return, physical trajectories and a controller baseline tell complementary stories.
+\item The demonstrations use known deterministic dynamics and full observation.
+\item Unknown parameters, noisy sensors, latency and actuator limits require new tests.
+\end{itemize}
+\key{For a real scientific application, compare with an appropriate control or optimization method and account for training cost as well as execution cost.}
+\note{We do not claim robustness outside the stated initial-state distribution, an optimal policy, or real hardware performance. The PPO example is a complete teaching experiment rather than a general control benchmark.}
+\end{frame}
+
+% Original slide 34; revised slides 77--77
+\begin{frame}{The same interaction language extends to scientific agents}
+\small
+\begin{tabular}{p{.19\textwidth}p{.31\textwidth}p{.40\textwidth}}
+\toprule RL concept & Oscillator example & Scientific tool-using agent\\\midrule
+Observation & Position, velocity, clock & Measurements, files and tool results\\[4pt]
+Action & Choose a force & Run a simulation, fit a model, request data\\[4pt]
+Policy & Small feedforward network & Rules, learned router or language model\\[4pt]
+Memory & State is sufficient & Record past tests and unresolved questions\\[4pt]
+Evaluation & Accumulated control cost & Verified result, accuracy, cost and constraints\\[4pt]
+Termination & Fixed physical horizon & Objective met, budget exhausted or escalation\\\bottomrule
+\end{tabular}
+\key{This is a connection between decision processes. It does not make every tool-using agent an RL-trained system.}
+\end{frame}
+
+% Original slide 35; revised slides 78--78
+\begin{frame}{Acting with feedback and learning weights are different loops}
+An agent chooses actions and uses their results to pursue an objective over several steps.
+\par\medskip
+\begin{columns}[T]
+\column{.48\textwidth}
+\begin{block}{During execution}
+Observe $\to$ choose an action $\to$ execute a tool $\to$ inspect the result.
+\medskip\par
+The observation and memory change. The network weights can remain fixed throughout.
+\end{block}
+\column{.48\textwidth}
+\begin{block}{During RL training}
+Collect trajectories $\to$ evaluate outcomes $\to$ compute a loss $\to$ update weights.
+\medskip\par
+PPO is one possible update method when this training setup is available.
+\end{block}
+\end{columns}
+\medskip
+An LLM-based agent may be prompted, trained by imitation, post-trained with RL, or combined with fixed workflows. Tool use alone does not identify its training method.
+\src{Connection to supplied Lectures 10--13; Yao et al., ReAct (ICLR 2023); Anthropic, Building Effective Agents (2024).}
+\end{frame}
+
+% Original slide 36; revised slides 79--79
+\begin{frame}{A concrete extension: choosing scientific tools}
+\textbf{Task:} find a controller that works for an oscillator with uncertain damping.
+\par\medskip
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{p{.29\textwidth}p{.31\textwidth}p{.30\textwidth}}
+\toprule Available tool & Observation returned & Decision it enables\\\midrule
+\texttt{measure\_decay()} & Time series and measurement errors & Need more data?\\[4pt]
+\texttt{fit\_damping(data)} & Parameter estimate and uncertainty & Which models are plausible?\\[4pt]
+\texttt{test\_controller(...)} & Costs, failures and trajectories & Retune, compare or stop?\\[4pt]
+\texttt{save\_report(...)} & Results with reproducible settings & Has the objective been met?\\\bottomrule
+\end{tabular}
+\par\medskip
+This is a proposed extension, not an executed LLM experiment. The delivered PPO learns low-level forces; a higher-level policy would learn or select tool calls.
+\end{frame}
+
+% Original slide 37; revised slides 80--80
+\begin{frame}{Partial observation changes the information problem}
+The simulator gives $(x,v,\tau)$ exactly. A laboratory or tool system often gives only $O_t$.
+\[
+h_t=(O_0,A_0,O_1,\ldots,A_{t-1},O_t),\qquad
+A_t\sim\pi_\theta(\cdot\mid h_t).
+\]
+\begin{itemize}
+\item A memory state can summarize the history: $M_t=f(M_{t-1},A_{t-1},O_t)$.
+\item A Bayesian belief represents uncertainty about hidden states or parameters.
+\item A text context is not automatically a sufficient Markov state.
+\end{itemize}
+\key{Use this to connect Bayesian RL in Weeks 6--7 with memory, tool results and planning in the agent lectures.}
+\end{frame}
+
+% Original slide 38; revised slides 81--81
+\begin{frame}{How reinforcement learning and agentic AI can help each other}
+\begin{columns}[T]
+\column{.48\textwidth}
+\begin{block}{RL can train agent decisions}
+Choose tools, allocate experiments or decide when to stop.
+\medskip\par
+Required ingredients: repeatable tasks, logged action probabilities, measured outcomes and a training budget.
+\end{block}
+\column{.48\textwidth}
+\begin{block}{An agent can support RL research}
+Prepare experiments, run training jobs, inspect diagnostics and organize comparisons.
+\medskip\par
+The physics simulator and independent tests still determine whether a result is correct.
+\end{block}
+\end{columns}
+\medskip
+PPO's mathematics can apply to a tool-selection policy, but language, long horizons and partial observation make the practical problem harder.
+\end{frame}
+
+% Original slide 39; revised slides 82--82
+\begin{frame}{Evaluate the complete scientific task}
+For an agent choosing scientific tools, evaluate more than the final prose:
+\begin{itemize}
+\item Did it achieve the specified numerical or experimental objective?
+\item Can its result be reproduced from recorded inputs, settings and outputs?
+\item How many simulations, measurements and retries were needed?
+\item Does it recognize failed tests and stop when the budget is exhausted?
+\end{itemize}
+\key{A possible RL reward is verified task quality minus resource cost. Its design must not reward an agent for merely claiming success.}
+\note{Keep permission checks and admissible actions in the execution interface; a scalar reward does not itself enforce constraints. These are scientific-system design considerations, not extra mechanics required for our oscillator notebook.}
+\end{frame}
+
+% Original slide 40; revised slides 83--83
+\begin{frame}{A short classroom exercise and a laboratory extension}
+\begin{enumerate}
+\item \textbf{By hand:} for $(x,v)=(1,0)$, verify the three one-step rewards. Why might a different action be preferable over several steps?
+\item \textbf{Inspect:} identify which tensors need gradients in the PPO loss. Explain why old log probabilities stay fixed.
+\item \textbf{Experiment:} increase the force penalty. Compare return \emph{and} trajectories under the new objective.
+\item \textbf{Extend:} hide velocity or change damping. Decide what memory, inference or retraining the policy needs.
+\end{enumerate}
+\medskip
+For every new experiment: use a new output directory, retain all seeds and state the evaluation protocol.
+\end{frame}
+
+% Original slide 41; revised slides 84--84
+\begin{frame}[fragile]{Run and modify the example}
+\begin{lstlisting}[language=bash]
+python -m pip install torch numpy matplotlib
+python code/ppo_oscillator.py \
+    --out results/my_first_run --seeds 7 19 42
+latexmk -pdf main.tex
+\end{lstlisting}
+\small
+\begin{itemize}
+\item \texttt{notebooks/PPO\_oscillator.ipynb}: guided, executable notebook.
+\item \texttt{code/ppo\_oscillator.py}: complete environment, model, training and evaluation.
+\item \texttt{results/20261210\_main}: the three runs shown here.
+\item \texttt{notes/teaching\_guide.md}: suggested pacing and exercise answers.
+\end{itemize}
+\key{Neural-network training becomes reinforcement learning when the network's decisions generate the experience used to improve it.}
+\end{frame}
+
+\appendix
+% Original slide 42; revised slides 85--85
+\begin{frame}{Supplement: the baseline identity}
+For a fixed state $s$, let $b(s)$ be independent of the sampled action:
+\begin{align*}
+\E_{A\sim\pi_\theta}[b(s)\nabla_\theta\log\pi_\theta(A\mid s)]
+&=b(s)\sum_a\pi_\theta(a\mid s)\frac{\nabla_\theta\pi_\theta(a\mid s)}{\pi_\theta(a\mid s)}\\
+&=b(s)\nabla_\theta\sum_a\pi_\theta(a\mid s)=0.
+\end{align*}
+\begin{itemize}
+\item A useful baseline reduces variance without changing the expected score-function gradient.
+\item We hold the baseline fixed inside the actor update even if a network estimates it.
+\item Batch advantage centering/scaling is a practical optimization heuristic; the exact identity above concerns an action-independent baseline.
+\end{itemize}
+\end{frame}
+
+% Original slide 43; revised slides 86--86
+\begin{frame}{Supplement: be precise about the discount convention}
+If the objective is explicitly
+\[
+J_\gamma(\theta)=\E\left[\sum_{t=0}^{H-1}\gamma^t R_{t+1}\right],
+\]
+then the trajectory form of its gradient is
+\[
+\nabla J_\gamma=\E\left[\sum_{t=0}^{H-1}\gamma^t
+\nabla\log\policy(A_t\mid S_t)\,G_t\right],\quad
+G_t=\sum_{k=t}^{H-1}\gamma^{k-t}R_{k+1}.
+\]
+The outside $\gamma^t$ can instead be accounted for by a discounted state-occupancy convention. Uniform time sampling does not do this automatically.
+\key{Our implementation fixes $\gamma=1$ and complete equal-length episodes, keeping the objective and its estimator consistent.}
+\end{frame}
+
+% Original slide 44; revised slides 87--87
+\begin{frame}{Supplement: from Monte Carlo returns to TD and GAE}
+With old value estimates and true terminal states assigned zero value,
+\[
+\delta_t=R_{t+1}+\gamma V_\old(S_{t+1})-V_\old(S_t),
+\]
+\[
+\widehat A_t^{\mathrm{GAE}}=\sum_{\ell=0}^{H-t-1}(\gamma\lambda)^\ell\delta_{t+\ell}.
+\]
+\begin{itemize}
+\item $\lambda=0$: one-step temporal-difference advantage.
+\item $\lambda=1$, full episode: terms telescope to $G_t-V_\old(S_t)$.
+\item Intermediate $\lambda$ trades variance against bias from imperfect values.
+\end{itemize}
+\small GAE is a useful next exercise; the delivered PPO uses the full-return endpoint.
+\src{Schulman et al., High-Dimensional Continuous Control Using Generalized Advantage Estimation, ICLR 2016.}
+\end{frame}
+
+% Original slide 45; revised slides 88--88
+\begin{frame}{Supplement: a task end is different from a sampling cutoff}
+\small
+\begin{tabular}{p{.29\textwidth}p{.29\textwidth}p{.32\textwidth}}
+\toprule Event & Value after the last reward & What happens to the trace?\\\midrule
+True task termination & Zero & End the episode\\[6pt]
+External rollout cutoff, task continues & Bootstrap from final observed state & End this sampled segment\\[6pt]
+Reset before a new episode & Never bootstrap from the reset state & Start a new trace\\\bottomrule
+\end{tabular}
+\medskip
+Our 80-step limit is part of the task definition; the clock is observed. Thus $V(S_H)=0$ is correct.
+\key{If you switch to Gymnasium or partial rollouts, handle termination and truncation explicitly. Do not transfer this zero-bootstrap rule blindly.}
+\end{frame}
+
+% Original slide 46; revised slides 89--89
+\begin{frame}{Supplement: monitoring the size of a policy update}
+For the three-action policy we can compute exact categorical KL on the stored states:
+\[
+\widehat D_{\mathrm{KL}}=
+\frac1B\sum_{t\in\mathcal B}\sum_a\pi_\old(a\mid S_t)
+\log\frac{\pi_\old(a\mid S_t)}{\policy(a\mid S_t)}.
+\]
+\begin{itemize}
+\item Check after each epoch; stop subsequent epochs if it exceeds $0.02$.
+\item The last epoch is not undone; $0.02$ is a stopping threshold, not a strict bound.
+\item Also record entropy, value MSE and the fraction of sampled ratios outside $[0.8,1.2]$.
+\end{itemize}
+\key{A small update does not guarantee a better policy. Held-out evaluation still matters.}
+\end{frame}
+
+% Original slide 47; revised slides 90--90
+\begin{frame}{Supplement: moving toward physical-science applications}
+\small
+\begin{tabular}{p{.20\textwidth}p{.29\textwidth}p{.40\textwidth}}
+\toprule Application & Actions and objectives & Additional issue\\\midrule
+Quantum control & Pulses; fidelity and control cost & Simulated state access differs from experimental measurements\\[5pt]
+Adaptive sensing & Measurement setting; estimation accuracy & Maintain a posterior and account for measurement backaction\\[5pt]
+Molecular sampling & Select moves or bias parameters & Preserve or correctly reweight the target ensemble\\[5pt]
+Experiment design & Choose the next measurement & Balance information, cost and uncertainty\\\bottomrule
+\end{tabular}
+\medskip
+These connect to Weeks 6--9. The state, admissible actions and evaluation protocol must be rebuilt for each problem.
+\end{frame}
+
+% Original slide 48; revised slides 91--91
+\begin{frame}{Supplement: checks behind the demonstration}
+\begin{itemize}
+\item One-step oscillator update and the reward table agree numerically.
+\item Return recursion agrees with direct sums; a true terminal state contributes no future value.
+\item PPO's clipped surrogate has the correct gradient behaviour for both advantage signs.
+\item Rollout tensors are detached; new policy parameters receive finite gradients.
+\item Evaluation preserves the training random-number state and uses separate starts.
+\item All three final checkpoints and per-episode test returns are retained.
+\end{itemize}
+\small These checks support implementation correctness. They do not prove optimality or performance on an untested physical system.
+\end{frame}
+
+% Original slide 49; revised slides 92--92
+\begin{frame}{Reading and links}
+\footnotesize
+\begin{itemize}
+\item R. S. Sutton and A. G. Barto, \emph{Reinforcement Learning: An Introduction}, 2nd ed. (2018). Chapters 3, 6, 9 and 13. Supplied in the course Literature folder.
+\item J. Schulman et al., \emph{Proximal Policy Optimization Algorithms} (2017). \href{https://arxiv.org/abs/1707.06347}{arXiv:1707.06347}.
+\item J. Schulman et al., \emph{High-Dimensional Continuous Control Using Generalized Advantage Estimation}, ICLR (2016). \href{https://arxiv.org/abs/1506.02438}{arXiv:1506.02438}.
+\item PyTorch, \href{https://docs.pytorch.org/docs/stable/distributions.html}{Probability distributions}; OpenAI Spinning Up, \href{https://spinningup.openai.com/en/latest/algorithms/ppo.html}{PPO documentation}.
+\item S. Yao et al., \emph{ReAct: Synergizing Reasoning and Acting in Language Models}, ICLR (2023). \href{https://arxiv.org/abs/2210.03629}{arXiv:2210.03629}.
+\item Anthropic, \href{https://www.anthropic.com/research/building-effective-agents}{Building Effective Agents} (2024).
+\end{itemize}
+\medskip
+\tiny Full BibTeX entries and a mapping to the supplied course material are included in the package.
+\end{frame}
+
+\end{document}

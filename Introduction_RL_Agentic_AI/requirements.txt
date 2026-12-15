@@ -1,0 +1,5 @@
+# Versions used for the numerical demonstration (Python 3.12.12, CPU).
+numpy==2.3.5
+torch==2.7.0
+matplotlib==3.10.8
+# JupyterLab or Notebook is optional; the command-line example needs only above.

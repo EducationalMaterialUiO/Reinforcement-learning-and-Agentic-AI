@@ -1,0 +1,417 @@
+% ORIGINAL 12
+\begin{frame}{Reward describes one step; return describes what follows}
+An episode records a sequence of states, actions and rewards:
+\[
+S_0,A_0,R_1,S_1,A_1,R_2,\ldots,S_{H-1},A_{H-1},R_H,S_H.
+\]
+The \textbf{return} at decision $t$ is
+\[
+G_t=R_{t+1}+\gamma R_{t+2}+\gamma^2R_{t+3}+\cdots
++\gamma^{H-t-1}R_H.
+\]
+\begin{itemize}
+\item $R_{t+1}$: immediate reward from the next transition.
+\item $G_t$: all rewards still to come, including that next reward.
+\item $\gamma$ (gamma): discount factor. If $\gamma<1$, later rewards receive less weight.
+\end{itemize}
+\key{We use $\gamma=1$: every cost during the eight-unit episode has equal weight, irrespective of when it occurs.}
+\end{frame}
+
+\begin{frame}{Compute returns backwards after an episode}
+Consider an illustrative three-decision episode, with rewards $-0.10,-0.05,-0.02$ and $\gamma=1$.
+\begin{align*}
+G_3&=0 &&\text{the task has ended},\\
+G_2&=R_3+G_3=-0.02 &&\text{only the last reward remains},\\
+G_1&=R_2+G_2=-0.05-0.02=-0.07,\\
+G_0&=R_1+G_1=-0.10-0.07=-0.17.
+\end{align*}
+The general recursion is
+\[G_t=R_{t+1}+\gamma G_{t+1},\qquad G_H=0.\]
+\small These numbers illustrate the arithmetic, not a measured oscillator trajectory.\par
+An earlier action is assessed using later rewards as well as its immediate reward.
+\end{frame}
+
+% ORIGINAL 13
+\begin{frame}{The objective averages over many possible episodes}
+Let $\zeta$ (zeta) denote a complete trajectory. We reserve $\tau_t$ for the clock.
+\[
+J(\theta)=\E_{\zeta\sim p_\theta}[G_0]
+=\E_{\zeta\sim p_\theta}\!\left[\sum_{t=0}^{H-1}R_{t+1}\right].
+\]
+\begin{itemize}
+\item $p_\theta$ is the trajectory distribution induced by the starting-state distribution, policy and dynamics.
+\item $\E$ means an average over repeated episodes, including different initial states and sampled actions.
+\item $J$ is the expected performance. Training adjusts $\theta$ to increase it.
+\end{itemize}
+\key{Even a deterministic simulator generates varying episodes when starting states and actions are sampled.}
+\end{frame}
+
+\begin{frame}{What do sampled episodes tell us?}
+From $N$ episodes, estimate expected return by
+\[
+\widehat J=\frac1N\sum_{i=1}^NG_0^{(i)}.
+\]
+The hat means ``estimated from finite data.'' The superscript $(i)$ labels an episode.
+\medskip\par
+Illustration: returns $-1.0,-0.4,-0.7$ give a mean of $-0.7$.
+\begin{itemize}
+\item One unusually easy starting state can produce a good return by chance.
+\item Training needs repeated interactions with varied starts.
+\item Evaluation uses a separate, fixed collection of starts so controllers face the same problems.
+\end{itemize}
+\key{We maximize expected return, without being given a list of correct actions.}
+\end{frame}
+
+% ORIGINAL 14
+\begin{frame}{Where this method sits in reinforcement learning}
+\small
+\begin{tabular}{p{.23\textwidth}p{.30\textwidth}p{.37\textwidth}}
+\toprule Method & Learned quantity & How it supports decisions\\\midrule
+Value-based methods & $Q(s,a)$: expected return for each state--action pair & Compare action values\\[6pt]
+Policy-gradient methods & $\pi_\theta(a\mid s)$: action probabilities & Change probabilities to improve return\\[6pt]
+Actor--critic methods & A policy plus a value estimate & Use a critic to help train the actor\\[6pt]
+PPO-Clip in this example & Actor and state-value critic & Reuse a batch with a clipped actor objective\\\bottomrule
+\end{tabular}
+\medskip
+Later lectures introduce \textbf{Monte Carlo} estimates from completed episodes and \textbf{temporal-difference} estimates that also use a prediction of the next state's value.
+\end{frame}
+
+% ORIGINAL 15
+\begin{frame}{The actor learns by changing action probabilities}
+Suppose action $a$ was selected in state $s$, and the subsequent outcome was better than expected.
+\begin{enumerate}
+\item Evaluate how the network assigned probability to that recorded action.
+\item Increase that probability a little when the outcome was better than expected.
+\item Decrease it a little when the outcome was worse than expected.
+\end{enumerate}
+\medskip
+For a fixed training signal $w$, a simple actor loss for one sample is
+\[\ell_{\rm actor}=-w\log\pi_\theta(a\mid s).\]
+If $w>0$, minimizing this loss favours a larger probability. If $w<0$, the tendency reverses.
+\key{Backpropagation differentiates the log probability of the recorded action. It does not differentiate through the discrete draw.}
+\end{frame}
+
+\begin{frame}{Why does a log probability appear?}
+For a discrete outcome $y$ with parameter-dependent probability $p_\theta(y)$ and fixed score $F(y)$:
+\begin{align*}
+J(\theta)&=\sum_y p_\theta(y)F(y),\\
+\nabla_\theta J&=\sum_y F(y)\nabla_\theta p_\theta(y)\\
+&=\sum_y p_\theta(y)F(y)\nabla_\theta\log p_\theta(y)\\
+&=\E[F(y)\nabla_\theta\log p_\theta(y)].
+\end{align*}
+We used $\nabla p=p\nabla\log p$. The symbol $\nabla_\theta$ means derivatives with respect to the parameters.
+\medskip\par
+The same identity applies to trajectories, replacing a sum by an integral where needed. It lets us estimate a gradient from sampled outcomes.
+\end{frame}
+
+\begin{frame}{For a trajectory, differentiate only the policy factors}
+\small
+For $\zeta=(s_0,a_0,r_1,s_1,\ldots,r_H,s_H)$,
+\[
+p_\theta(\zeta)=\mu_0(s_0)\prod_{t=0}^{H-1}
+\pi_\theta(a_t\mid s_t)P(s_{t+1},r_{t+1}\mid s_t,a_t).
+\]
+$\mu_0$ is the initial distribution. $P$ is the environment's transition law, including the reward. Neither depends on the policy parameters.
+\[
+\nabla_\theta\log p_\theta(\zeta)=\sum_{t=0}^{H-1}\nabla_\theta\log\pi_\theta(a_t\mid s_t).
+\]
+For our $\gamma=1$ objective, causality then gives
+\[
+\nabla_\theta J=\E\left[\sum_{t=0}^{H-1}G_t\nabla_\theta\log\pi_\theta(A_t\mid S_t)\right].
+\]
+\key{Past rewards cannot be changed by the current action. In expectation, only rewards from that action onward are needed.}
+\end{frame}
+
+% ORIGINAL 16
+\begin{frame}{The critic supplies a reference level for each state}
+Some starting states are easy and others are difficult. Raw returns mix action quality with state difficulty.
+\medskip\par
+The critic predicts $V_\phi(s)$, the expected remaining return under the policy. Compare a realized return with the prediction made before the update:
+\[
+\widehat A_t=G_t-V_{\phi_{\old}}(S_t).
+\]
+\begin{itemize}
+\item $\widehat A_t$: sampled \textbf{advantage}, an estimate of ``better or worse than expected.''
+\item $\old$: parameters frozen when the batch was collected.
+\item This is a noisy learning signal, not proof that one action is always best.
+\end{itemize}
+\key{The action $A_t$ and the advantage $\widehat A_t$ are different quantities despite sharing the letter A.}
+\end{frame}
+
+\begin{frame}{Why subtracting a state baseline is legitimate}
+For a fixed state $s$, subtract a number $b(s)$ that does not depend on the sampled action:
+\begin{align*}
+\E_{a\sim\pi_\theta}[b(s)\nabla_\theta\log\pi_\theta(a\mid s)]
+&=b(s)\sum_a\nabla_\theta\pi_\theta(a\mid s)\\
+&=b(s)\nabla_\theta 1=0.
+\end{align*}
+\begin{itemize}
+\item Probabilities sum to one, so their derivatives sum to zero.
+\item Thus a state-dependent baseline leaves the expected actor gradient unchanged.
+\item A useful baseline can reduce the variability of the sampled gradient.
+\end{itemize}
+\key{During the actor update, hold the old critic prediction fixed. The critic learns through its own loss.}
+\end{frame}
+
+% ORIGINAL 17
+\begin{frame}{A negative return can still be better than expected}
+Suppose the old critic predicts $V_{\old}(S_t)=-1.10$.
+\begin{center}
+\begin{tabular}{rrl}
+\toprule Return $G_t$ & Advantage $G_t-(-1.10)$ & Unnormalized actor tendency\\\midrule
+$-0.70$ & $+0.40$ & Increase the recorded action's probability\\[6pt]
+$-1.60$ & $-0.50$ & Decrease the recorded action's probability\\\bottomrule
+\end{tabular}
+\end{center}
+For the first row, a total cost of $0.70$ is better than the predicted cost of $1.10$.
+\medskip\par
+The baseline distinguishes better and worse outcomes even though all rewards and returns are nonpositive.
+\key{The learning signal compares the outcome with an expectation. It is not the sign of the reward alone.}
+\end{frame}
+
+\begin{frame}{A numerical look at one actor-gradient contribution}
+Suppose $\pi=(0.2,0.3,0.5)$, action $a=2$ was sampled, and $\widehat A=+0.4$.
+For softmax logits $z_j$,
+\[
+\frac{\partial\log\pi(a\mid s)}{\partial z_j}
+=\mathbf 1_{j=a}-\pi(j\mid s).
+\]
+$\mathbf 1_{j=a}$ is one if $j=a$ and zero otherwise. Therefore
+\[
+\nabla_z\log\pi(2\mid s)=(-0.2,-0.3,0.5),
+\qquad \widehat A\nabla_z\log\pi=(-0.08,-0.12,0.20).
+\]
+\small Gradient ascent on this isolated contribution raises the selected action's logit relative to the others. A negative advantage reverses the direction.\medskip\par
+Actual training averages many samples and updates shared network weights, so an individual state's probability need not change exactly this way.
+\end{frame}
+
+% ORIGINAL 18
+\begin{frame}{Training the critic is a regression problem}
+Each stored state is paired with the return observed after visiting it:
+\[
+(S_t,G_t),\qquad
+L_V(\phi)=\frac1B\sum_{i=1}^{B}[V_\phi(s_i)-g_i]^2.
+\]
+$B$ is the number of transitions in the minibatch. Index $i$ labels a stored transition, which may come from any episode.
+\medskip\par
+Example: prediction $-1.10$, target $-0.70$:
+\[
+\ell_V=(-1.10+0.70)^2=0.16,\qquad
+\frac{\partial\ell_V}{\partial V}=2(-0.40)=-0.80.
+\]
+Gradient descent increases this prediction towards the target.
+\key{The environment computes the reward. The critic learns to predict accumulated rewards.}
+\end{frame}
+
+\begin{frame}{Which quantities stay fixed during an update?}
+\small
+\begin{tabular}{p{.44\textwidth}p{.46\textwidth}}
+\toprule Stored and fixed & Recomputed with current weights\\\midrule
+State, selected action and reward & Current action probabilities\\[5pt]
+Old action probability and old value & Current value prediction\\[5pt]
+Observed return $G_t$ & Actor loss and critic loss\\[5pt]
+Advantage from the collected batch & Gradients for the next optimizer step\\\bottomrule
+\end{tabular}
+\medskip
+Targets remain fixed so the network learns from the same recorded experience throughout the update. The data are detached from the gradient calculation.
+\key{We evaluate the stored action again under the current policy. Drawing a new action would attach an old outcome to the wrong decision.}
+\end{frame}
+
+% ORIGINAL 19
+\begin{frame}{Why does PPO compare old and current probabilities?}
+Collect a batch using $\pi_{\old}$. Then take several optimizer steps on that batch. After the first step, the current policy differs from the one that generated the actions.
+\[
+\rho_t(\theta)=\frac{\pi_\theta(A_t\mid S_t)}{\pi_{\old}(A_t\mid S_t)}.
+\]
+\begin{center}
+\begin{tabular}{rrrl}
+\toprule Old probability & Current probability & Ratio $\rho_t$ & Meaning\\\midrule
+$0.20$ & $0.20$ & $1.0$ & Unchanged\\
+$0.20$ & $0.26$ & $1.3$ & $30\%$ relative increase\\
+$0.20$ & $0.14$ & $0.7$ & $30\%$ relative decrease\\\bottomrule
+\end{tabular}
+\end{center}
+The comparison concerns the \emph{same action at the same stored state}. The old probability remains fixed throughout the batch update.
+\end{frame}
+
+\begin{frame}{The implementation standardizes actor advantages}
+First calculate raw advantages $\widehat A_i=g_i-V_{\old}(s_i)$ over the full collected batch of $N_{\rm batch}$ transitions. Then form
+\[
+\overline A=\frac1{N_{\rm batch}}\sum_i\widehat A_i,
+\qquad
+\widetilde A_i=\frac{\widehat A_i-\overline A}{\sigma_A+10^{-8}}.
+\]
+$\sigma_A$ is the batch standard deviation, using divisor $N_{\rm batch}$. The small constant prevents division by zero.
+\begin{itemize}
+\item $\widetilde A$ is the fixed actor signal used by the code and the following PPO equations.
+\item Centering and scaling make the actor's numerical scale more consistent across batches.
+\item The critic still fits the original returns $g_i$, not normalized targets.
+\end{itemize}
+\small This is an optimization heuristic. Centering can change individual signs and is distinct from the exact state-baseline identity.
+\end{frame}
+
+\begin{frame}{The probability ratio defines a local objective}
+Before clipping, the actor's batch objective is
+\[
+L^{\rm ratio}(\theta)=\frac1B\sum_{i=1}^B\rho_i(\theta)\widetilde A_i.
+\]
+\begin{itemize}
+\item Positive $\widetilde A_i$: increasing the action's probability increases this term.
+\item Negative $\widetilde A_i$: decreasing the probability increases this term.
+\item At the old parameters, every $\rho_i=1$.
+\end{itemize}
+\medskip
+This is a \textbf{surrogate}: a convenient local objective built from stored states and outcomes. It is not a new measurement of the current policy's full return.
+\key{The action ratio alone does not correct every change in the distribution of future states. Reusing the batch too aggressively can be misleading.}
+\end{frame}
+
+% ORIGINAL 20
+\begin{frame}{Clipping removes the incentive for overly large changes}
+With $\epsilon=0.2$, define
+\[
+\clip(\rho,0.8,1.2)=
+\begin{cases}
+0.8,&\rho<0.8,\\
+\rho,&0.8\leq\rho\leq1.2,\\
+1.2,&\rho>1.2.
+\end{cases}
+\]
+PPO uses the smaller of two objective terms for each stored sample:
+\[
+\ell_i^{\rm clip}=\min\!\left(\rho_i\widetilde A_i,
+\clip(\rho_i,0.8,1.2)\widetilde A_i\right).
+\]
+\small The minimum prevents clipping from hiding a change that makes the objective worse. We \emph{maximize} the average of these terms.
+\src{PPO clipped objective: Schulman et al. (2017), Eq. (7).}
+\end{frame}
+
+\begin{frame}{Positive advantage: stop rewarding a large increase}
+Take $\widetilde A=+1$ and an old probability of $0.20$.
+\begin{center}
+\begin{tabular}{rrrr}
+\toprule Current probability & $\rho$ & $\rho\widetilde A$ & PPO term\\\midrule
+$0.20$ & $1.0$ & $1.0$ & $1.0$\\
+$0.24$ & $1.2$ & $1.2$ & $1.2$\\
+$0.30$ & $1.5$ & $1.5$ & $1.2$\\
+$0.10$ & $0.5$ & $0.5$ & $0.5$\\\bottomrule
+\end{tabular}
+\end{center}
+Beyond a $20\%$ relative increase, this sample gives no further incentive to increase its probability. Reducing the probability still lowers the objective.
+\key{The $20\%$ refers to a probability ratio. It does not mean adding 0.20 to the action probability.}
+\end{frame}
+
+\begin{frame}{Negative advantage: stop rewarding a large decrease}
+Take $\widetilde A=-1$ and an old probability of $0.20$.
+\begin{center}
+\begin{tabular}{rrrr}
+\toprule Current probability & $\rho$ & $\rho\widetilde A$ & PPO term\\\midrule
+$0.20$ & $1.0$ & $-1.0$ & $-1.0$\\
+$0.16$ & $0.8$ & $-0.8$ & $-0.8$\\
+$0.10$ & $0.5$ & $-0.5$ & $-0.8$\\
+$0.30$ & $1.5$ & $-1.5$ & $-1.5$\\\bottomrule
+\end{tabular}
+\end{center}
+Since we maximize, $-0.8$ is better than $-1.0$. Beyond a $20\%$ relative decrease there is no further incentive from this sample.
+\key{An increase in the probability of a negative-advantage action remains penalized. This is why PPO takes the minimum, not simply the clipped ratio.}
+\end{frame}
+
+% ORIGINAL 21
+\begin{frame}{Read the clipping graph for positive advantage}
+\begin{columns}[c]
+\column{.62\textwidth}
+\includegraphics[width=\linewidth]{figures/clipping_positive_explained.pdf}
+\column{.36\textwidth}\small
+Horizontal axis: current action probability divided by old probability.\medskip\par
+Vertical axis: this sample's objective term. Higher is better.\medskip\par
+At $\rho=1$, the policy has not changed. The blue line becomes flat at $\rho=1.2$.
+\end{columns}
+\key{The plateau means no additional benefit in this sample's objective from increasing its probability further.}
+\end{frame}
+
+\begin{frame}{Read the clipping graph for negative advantage}
+\begin{columns}[c]
+\column{.62\textwidth}
+\includegraphics[width=\linewidth]{figures/clipping_negative_explained.pdf}
+\column{.36\textwidth}\small
+The advantage is now negative. Moving left initially improves the objective.\medskip\par
+The plateau is on the left, below $\rho=0.8$.\medskip\par
+Moving right makes the objective more negative and therefore worse.
+\end{columns}
+\key{Clipping does not impose a hard probability bound. Other samples and shared losses can still move this probability beyond the plateau.}
+\end{frame}
+
+% ORIGINAL 22
+\begin{frame}{Entropy encourages continued exploration}
+For action probabilities $p_0,p_1,p_2$, define the categorical entropy
+\[
+\mathcal H(p)=-\sum_{a=0}^2p_a\log p_a.
+\]
+\begin{center}
+\begin{tabular}{lll}
+\toprule Probabilities & Entropy & Interpretation\\\midrule
+$(1/3,1/3,1/3)$ & $\log3\simeq1.099$ & Maximum randomness\\[5pt]
+$(1,0,0)$ & $0$ & Fully deterministic choice\\\bottomrule
+\end{tabular}
+\end{center}
+Use natural logarithms and the limiting convention $0\log0=0$.
+\medskip\par
+A small entropy bonus discourages premature concentration on a single action. It does not guarantee useful exploration or accurate uncertainty estimates.
+\end{frame}
+
+\begin{frame}{Combine the actor and critic objectives into one loss}
+The optimizer minimizes
+\[
+\mathcal L=-\underbrace{\frac1B\sum_i\ell_i^{\rm clip}}_{L^{\rm clip}}
++c_VL_V-c_H\frac1B\sum_i\mathcal H(\pi_\theta(\cdot\mid s_i)).
+\]
+\begin{center}
+\begin{tabular}{ll}
+\toprule Term & Why this sign?\\\midrule
+$-L^{\rm clip}$ & Minimization should increase the actor objective\\[5pt]
+$c_VL_V$, $c_V=0.5$ & Reduce squared value-prediction errors\\[5pt]
+$-c_H\mathcal H$, $c_H=0.01$ & Reward some remaining action randomness\\\bottomrule
+\end{tabular}
+\end{center}
+Both heads and their shared hidden layers receive gradients. The coefficient values are settings of this demonstration, not universal PPO constants.
+\end{frame}
+
+\begin{frame}{Three different controls on the update}
+\small
+\begin{tabular}{p{.28\textwidth}p{.62\textwidth}}
+\toprule Mechanism & What it controls\\\midrule
+PPO ratio clipping & Removes some incentives for large relative action-probability changes\\[7pt]
+Gradient-norm clipping at $0.5$ & Rescales the combined gradient when its Euclidean norm is too large\\[7pt]
+KL stopping at $0.02$ & Stops later epochs when the measured change in policy distributions on stored states is too large\\\bottomrule
+\end{tabular}
+\medskip
+KL means \textbf{Kullback--Leibler divergence}. It is zero for identical distributions and nonnegative otherwise. Its formula is in the supplement.
+\key{The last epoch is not undone. These mechanisms do not guarantee improved return or a strict bound on the final policy change.}
+\end{frame}
+
+% ORIGINAL 23
+\begin{frame}{Collect one batch of experience}
+\begin{enumerate}
+\item Freeze the current policy for data collection.
+\item Run 32 episodes, each with 80 decisions, from independently sampled starts.
+\item At each step store the state, sampled action, old action probability, old value prediction and reward.
+\item At the end of each episode compute returns backwards.
+\item Form advantages and standardize them over the collected batch.
+\end{enumerate}
+\[
+N_{\rm batch}=32\times80=2560\quad\text{stored transitions}.
+\]
+\key{One transition is one decision and its observed consequence. The batch contains complete episodes, so no continuation value is needed after their terminal states.}
+\end{frame}
+
+\begin{frame}{Use the batch, then collect fresh experience}
+\begin{enumerate}
+\item Shuffle the 2560 transitions and divide them into minibatches of 256.
+\item For each minibatch, compute current probabilities and values for its stored states and actions.
+\item Calculate the combined loss, backpropagate, and take an Adam step.
+\item One complete pass is an \textbf{epoch}: here it has $2560/256=10$ minibatches.
+\item Use up to four epochs, then discard the batch and collect a new one.
+\end{enumerate}
+\medskip
+One \textbf{training iteration} is a collection stage followed by this update stage. There are up to 40 optimizer steps per iteration, with earlier stopping if the KL threshold is exceeded.
+\key{PPO uses data from a recent policy with limited reuse. This example has no long-lived replay buffer.}
+\end{frame}

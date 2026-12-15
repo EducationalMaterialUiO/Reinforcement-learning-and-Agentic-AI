@@ -1,0 +1,463 @@
+% ORIGINAL 2
+\begin{frame}{An overview, with one example followed all the way through}
+You already know feedforward networks, backpropagation and gradient descent.
+\begin{enumerate}
+\item Describe a decision problem: what is observed, what can be done, and what counts as success?
+\item Use a neural network to choose an action and predict its future consequences.
+\item Learn from repeated attempts using Proximal Policy Optimization (PPO).
+\item Connect physical control to agents that choose scientific tools.
+\end{enumerate}
+\key{Our running example: choose when to push, brake, or leave a damped oscillator alone.}
+\end{frame}
+
+% ORIGINAL 3
+\begin{frame}{Where this introduction fits in the course}
+\small
+\begin{tabular}{p{.18\textwidth}p{.34\textwidth}p{.38\textwidth}}
+\toprule Material & Main question & Connection in this introduction\\\midrule
+Weeks 1--3 & States, actions, rewards and values & Describe and evaluate decisions\\[5pt]
+Weeks 4--5 & Neural networks for reinforcement learning & Train an actor and a critic\\[5pt]
+Weeks 6--7 & Bayesian inference and exploration & Handle uncertain information\\[5pt]
+Weeks 8--9 & Quantum and other physical applications & Redefine the system and objective\\[5pt]
+Lectures 10--13 & Agentic AI and scientific tools & Choose experiments and tool calls\\\bottomrule
+\end{tabular}
+\medskip
+\textbf{PPO = Proximal Policy Optimization.}\par
+Policy: the decision rule. Optimization: improve its parameters.\par
+Proximal: discourage excessively large changes during an update.
+\src{Course map based on the supplied README and lecture material.}
+\end{frame}
+
+% ORIGINAL 4
+\begin{frame}{From prediction to decisions with consequences}
+\begin{columns}[T]
+\column{.48\textwidth}
+\begin{block}{Supervised learning}
+A training set supplies an input and a desired answer.\medskip\par
+Example: infer an oscillator's position from an image.\medskip\par
+The loss compares the prediction with the supplied target.
+\end{block}
+\column{.48\textwidth}
+\begin{block}{Reinforcement learning (RL)}
+An agent acts on an environment and observes the result.\medskip\par
+Example: choose a force that brings the oscillator towards rest.\medskip\par
+No optimal-force label is supplied. The outcome provides feedback.
+\end{block}
+\end{columns}
+\medskip
+An action changes both the physical system and the next data the agent sees.
+\end{frame}
+
+\begin{frame}{The agent, environment and policy}
+\begin{description}
+\item[Agent] The decision maker. Here it is the controller that selects a force.
+\item[Environment] Everything the agent interacts with. Here it is the oscillator simulator and its reward calculation.
+\item[Policy] The rule used to choose an action from the available information. It may be a formula, a table, or a neural network.
+\end{description}
+\medskip
+An \textbf{interaction step} consists of a decision and its consequence.\par
+An \textbf{episode} is one complete attempt, from a reset to the task's end.
+\key{The policy chooses actions. A learning algorithm changes the policy between batches of experience.}
+\end{frame}
+
+\begin{frame}{The symbols describe one interaction step}
+\small
+\begin{tabular}{p{.17\textwidth}p{.35\textwidth}p{.38\textwidth}}
+\toprule Symbol & Meaning & Oscillator example\\\midrule
+$t$ & Integer decision index & $0,1,\ldots,79$\\[4pt]
+$S_t$ & State before the decision & Position, velocity, time remaining\\[4pt]
+$A_t$ & Action selected at step $t$ & An index selecting one of three forces\\[4pt]
+$R_{t+1}$ & Scalar reward received after acting & Negative cost of this step\\[4pt]
+$S_{t+1}$ & State after the action & Updated position, velocity and clock\\\bottomrule
+\end{tabular}
+\[
+S_t\quad\xrightarrow{\text{choose }A_t}\quad (R_{t+1},S_{t+1}).
+\]
+The reward is indexed $t+1$ because it arrives \emph{after} action $A_t$.\par
+We use capitals for random variables, and lower-case $s,a,r$ for their realized values.
+\end{frame}
+
+\begin{frame}{What does a stochastic policy mean?}
+\[
+\pi_\theta(a\mid s)=\Pr(A_t=a\mid S_t=s).
+\]
+\begin{itemize}
+\item $\pi$ (pi) denotes the policy, not the number $3.14159\ldots$.
+\item The vertical bar means ``given the current state.''
+\item $\theta$ denotes the network's adjustable weights and biases.
+\item For three actions, the policy supplies three nonnegative probabilities that sum to one.
+\end{itemize}
+\medskip
+$A_t\sim\pi_\theta(\cdot\mid S_t)$ means \textbf{draw one action} from that distribution. The dot stands for all possible actions.
+\key{A policy describes how to act. It does not itself specify how to learn.}
+\end{frame}
+
+\begin{frame}{States, observations and the Markov property}
+An \textbf{observation} is the information the agent receives. A \textbf{state} is a description sufficient to predict the next outcome once the action is known.
+\[
+\Pr(S_{t+1},R_{t+1}\mid S_0,A_0,\ldots,S_t,A_t)
+=\Pr(S_{t+1},R_{t+1}\mid S_t,A_t).
+\]
+This is the \textbf{Markov property}: earlier history adds no predictive information once the current state and action are supplied.
+\begin{itemize}
+\item Here, position, velocity and the clock are observed exactly.
+\item With only noisy positions, the agent might need past measurements or an estimated velocity.
+\end{itemize}
+\key{``Sufficient'' describes the information available for a decision. It does not mean that the best decision is already known.}
+\end{frame}
+
+\begin{frame}{The basic ingredients form a decision problem}
+\small
+\begin{tabular}{p{.25\textwidth}p{.65\textwidth}}
+\toprule Ingredient & Meaning\\\midrule
+State space $\mathcal S$ & All allowed descriptions of the system\\[4pt]
+Action space $\mathcal A$ & All allowed choices of the agent\\[4pt]
+Transition law $P$ & How a state and action produce the next state\\[4pt]
+Reward rule & The immediate numerical feedback for an outcome\\[4pt]
+Initial distribution $\mu_0$ & How each episode starts\\[4pt]
+Horizon $H$ and discount $\gamma$ & How long an attempt lasts and how future rewards count\\\bottomrule
+\end{tabular}
+\medskip
+With the Markov property, this is a \textbf{Markov decision process (MDP)}.\par
+The agent seeks a policy that maximizes the expected accumulated reward.
+\end{frame}
+
+% ORIGINAL 5
+\begin{frame}{The external force is a decision variable}
+\begin{columns}[c]
+\column{.50\textwidth}
+\begin{tikzpicture}[scale=.85,>=Latex]
+\draw[thick] (0,0)--(0,1.6);
+\foreach \y in {0,.2,...,1.6}{\draw (-.15,\y-.1)--(0,\y);}
+\draw[decorate,decoration={coil,aspect=.4,segment length=4pt,amplitude=4pt},thick] (0,.9)--(2.3,.9);
+\draw[fill=lightblue,thick] (2.3,.45) rectangle (3.25,1.35);
+\node at (2.78,.9) {$m$};
+\draw[->,very thick,teal] (3.25,.9)--(4.5,.9) node[midway,above] {$f_t$};
+\draw[->] (.3,-.2)--(4.5,-.2) node[right] {$x$};
+\node[align=center] at (2.3,-1.05) {The spring and damping are fixed.\\The controller chooses $f_t$.};
+\end{tikzpicture}
+\column{.48\textwidth}
+\[m\ddot x+b\dot x+kx=f.\]
+$m$: mass, $b$: damping coefficient, $k$: spring constant, $f$: external force.
+\medskip\par
+In dimensionless units, $m=k=1$ and $b=0.15$:
+\[\dot x=v,\qquad \dot v=-x-0.15v+f.\]
+Choose $f_t\in\{-2,0,+2\}$ at each step.
+\end{columns}
+\end{frame}
+
+\begin{frame}{What does ``at rest near the origin'' mean?}
+The desired equilibrium is $(x,v)=(0,0)$ with $f=0$.
+\begin{itemize}
+\item Small $|x|$: the particle is close to the centre.
+\item Small $|v|$: it is moving slowly. Passing through $x=0$ at high speed is not rest.
+\item We want both to become small while avoiding excessive use of force.
+\end{itemize}
+\medskip
+The force can change sign or become zero at every decision. It is \textbf{feedback control}, not a prescribed periodic drive.
+\key{Over a finite horizon, we seek low accumulated error and effort. The chosen reward does not guarantee exact arrival at $(0,0)$ or stability for all future times.}
+\end{frame}
+
+\begin{frame}{Constant forcing, periodic forcing and braking differ}
+\small
+\begin{tabular}{p{.23\textwidth}p{.67\textwidth}}
+\toprule Applied force & Behaviour of the damped oscillator\\\midrule
+$f=0$ & Oscillations decay towards $x=v=0$, relatively slowly for $b=0.15$.\\[7pt]
+$f=f_0$ constant & Transient oscillations decay towards the shifted equilibrium $x=f_0/k$, $v=0$.\\[7pt]
+Periodic forcing & Can sustain a periodic response after the transient.\\[7pt]
+Feedback $f(x,v)$ & Can remove energy and change the approach to equilibrium.\\\bottomrule
+\end{tabular}
+\medskip
+For the continuous equation, with $E=\tfrac12v^2+\tfrac12x^2$,
+\[\frac{dE}{dt}=v\dot v+x\dot x=-0.15v^2+fv.\]
+Choosing a force opposite to the velocity gives $fv<0$ and removes energy. The controller also has to account for position and force cost.
+\end{frame}
+
+% ORIGINAL 6
+\begin{frame}{Two loops: act now, learn between batches}
+\centering
+\begin{tikzpicture}[>=Latex,font=\small,box/.style={draw=teal,rounded corners,fill=lightblue,minimum width=37mm,minimum height=12mm,align=center}]
+\node[box] (p) {Policy network\\choose a force};
+\node[box,right=42mm of p] (e) {Oscillator simulator\\move and calculate reward};
+\draw[->,thick] (p.north east) to[bend left=20] node[above] {action $A_t$ / force $f_t$} (e.north west);
+\draw[->,thick] (e.south west) to[bend left=20] node[below] {next state $S_{t+1}$ and reward $R_{t+1}$} (p.south east);
+\node[box,below=24mm of p] (l) {PPO optimizer\\change network weights};
+\node[box,below=24mm of e] (d) {Stored episodes\\states, actions, rewards};
+\draw[->] (e.south) -- node[right,font=\scriptsize]{record each step} (d.north);
+\draw[->] (d)--node[above]{experience}(l);
+\draw[->,warm,thick] (l.north) -- node[left,align=right,font=\scriptsize]{after collecting\\a batch} (p.south);
+\end{tikzpicture}
+\medskip\par
+The policy weights stay fixed while collecting a batch of episodes.
+\end{frame}
+
+% ORIGINAL 7
+\begin{frame}{Time step, horizon and clock are different quantities}
+\[
+\Delta t=0.1,\qquad H=80,\qquad T=H\Delta t=8.
+\]
+\begin{itemize}
+\item $t=0,1,\ldots,H$: an integer step index. Physical time is $t\Delta t$.
+\item $\Delta t$: duration of one decision interval, in dimensionless time units.
+\item $H$: the number of decisions in one episode. Decisions occur at $t=0,\ldots,79$.
+\item $T$: total duration. The final state is reached at step $80$, after eight time units.
+\end{itemize}
+\medskip
+The clock input is the fraction of the horizon remaining:
+\[\tau_t=1-\frac{t}{H}:\qquad \tau_0=1,\quad\tau_{40}=0.5,\quad\tau_{80}=0.\]
+Here $\tau$ (tau) means remaining time, not a trajectory.
+\end{frame}
+
+\begin{frame}{Why choose 80 decisions?}
+$H=80$ is a \textbf{teaching design choice}, not a constant of nature or a requirement of PPO.
+\begin{itemize}
+\item With $\Delta t=0.1$, it gives a short experiment of duration $T=8$.
+\item The undamped natural period is $2\pi\sqrt{m/k}=2\pi\simeq6.28$ in these units. The episode spans about $1.27$ periods.
+\item Without control, the continuous amplitude envelope decays as $e^{-0.075t}$, so it is still about $e^{-0.6}\simeq0.55$ of its initial envelope at $T=8$.
+\end{itemize}
+\key{This horizon makes the difference between passive damping and active control visible while keeping training inexpensive. Other horizons define different tasks.}
+\end{frame}
+
+\begin{frame}{The simulator advances velocity, then position}
+Given $(x_t,v_t)$ and a selected force $f_t$:
+\begin{align*}
+a_t^{\rm phys}&=-x_t-0.15v_t+f_t, &&\text{acceleration, not action index},\\
+v_{t+1}&=v_t+\Delta t\,a_t^{\rm phys}, &&\text{new velocity},\\
+x_{t+1}&=x_t+\Delta t\,v_{t+1}, &&\text{new position}.
+\end{align*}
+\begin{itemize}
+\item This is a semi-implicit Euler step: position uses the new velocity.
+\item The force is held constant during this decision interval.
+\item These discrete equations define the environment used for every controller comparison.
+\end{itemize}
+\key{For a physical prediction, numerical integration accuracy would also need checking. Here the learning experiment is defined by this discrete simulator.}
+\end{frame}
+
+\begin{frame}{How does an episode start and end?}
+\[
+x_0\sim\mathcal U[-1.5,1.5],\qquad v_0\sim\mathcal U[-1,1],
+\]
+independently. $\mathcal U[a,b]$ is the \textbf{uniform distribution}: equal-length subintervals have equal probability.
+\begin{itemize}
+\item For example, $\Pr(0\leq x_0\leq0.75)=0.75/3=1/4$.
+\item Independence means the sampled position does not determine the sampled velocity.
+\item Each reset draws a fresh starting pair and sets $\tau_0=1$.
+\item Every episode has 80 decisions, even if it reaches a small position and speed earlier.
+\end{itemize}
+\key{After decision 79, reward $R_{80}$ is recorded and the task ends. There are no further rewards in this episode.}
+\end{frame}
+
+\begin{frame}{Why must the state include velocity and time remaining?}
+\textbf{Velocity:} at $x=0.5$, a particle with $v=+1$ is moving away from the origin. A particle with $v=-1$ is moving towards it. The next position and useful force differ.
+\medskip\par
+\textbf{Clock:} the same $(x,v)$ with 80 decisions left offers time to brake and recover. With one decision left, only the next step's cost counts.
+\medskip\par
+Therefore use
+\[
+S_t=(x_t,v_t,\tau_t).
+\]
+With fixed dynamics and full observation, this determines the distribution of future outcomes given subsequent actions, including when rewards stop.
+\key{The physical dynamics need $(x,v)$. The finite-horizon decision problem also needs time remaining, or an explicitly time-dependent policy.}
+\end{frame}
+
+% ORIGINAL 8
+\begin{frame}{Reward is the negative cost of one step}
+\[
+R_{t+1}=-\Delta t\left[x_{t+1}^2+0.1v_{t+1}^2+0.02f_t^2\right].
+\]
+\begin{center}
+\begin{tabular}{lll}
+\toprule Term & What it penalizes & What it encourages\\\midrule
+$x_{t+1}^2$ & Displacement from the origin & Small position error\\[5pt]
+$0.1v_{t+1}^2$ & Residual speed & Settling, not just crossing the origin\\[5pt]
+$0.02f_t^2$ & Actuator effort & Avoiding unnecessary forcing\\\bottomrule
+\end{tabular}
+\end{center}
+\medskip
+All rewards are nonpositive. A reward of $-0.02$ is \textbf{better} than $-0.10$.\par
+The reward is calculated after moving, using the force just applied.
+\end{frame}
+
+\begin{frame}{Why square position, velocity and force?}
+\begin{itemize}
+\item Squaring treats positive and negative errors symmetrically.
+\item Opposite errors cannot cancel: $(-1)^2+1^2=2$, although $-1+1=0$.
+\item Large deviations cost more: doubling an error quadruples its contribution.
+\item Quadratic costs are smooth and familiar from least squares and control theory.
+\end{itemize}
+\medskip
+The weights $1$, $0.1$ and $0.02$ specify the relative priorities. They are chosen for this demonstration, not derived from Newton's law.
+\key{This is not mechanical energy: the velocity weight is different, and force squared measures an effort proxy rather than work $f\,dx$. All variables here are dimensionless.}
+\end{frame}
+
+\begin{frame}{Why multiply the cost by the time step?}
+The intended continuous-time objective is an accumulated cost:
+\[
+C=\int_0^T\!\left[x(t)^2+0.1v(t)^2+0.02f(t)^2\right]dt.
+\]
+Our discrete approximation uses
+\[
+C_{\Delta t}=\sum_{t=0}^{H-1}\Delta t\left[x_{t+1}^2+0.1v_{t+1}^2+0.02f_t^2\right],
+\qquad G_0=-C_{\Delta t}.
+\]
+\small
+Without $\Delta t$, halving the step size over the same duration would roughly double the number of cost terms and hence the total cost.\medskip\par
+For a fixed simulator, multiplying every reward by a positive constant preserves the exact ranking of policies, but can affect neural-network training scales.
+\end{frame}
+
+\begin{frame}{Changing the reward changes what ``good control'' means}
+\small
+\begin{tabular}{p{.35\textwidth}p{.55\textwidth}}
+\toprule Change & Expected pressure on the controller\\\midrule
+Increase the position weight & Return towards the origin more urgently\\[6pt]
+Increase the velocity weight & Penalize fast motion and overshoot more strongly\\[6pt]
+Increase the force weight & Use the actuator less, accepting more residual motion\\[6pt]
+Add a terminal cost & Put extra emphasis on the state at the deadline\\\bottomrule
+\end{tabular}
+\medskip
+Our experiment has no terminal bonus or terminal cost. It sums running costs over the whole episode.
+\key{Small final position and velocity are useful diagnostics, but they are not identical to the objective of minimizing accumulated cost.}
+\end{frame}
+
+% ORIGINAL 9
+\begin{frame}{One action worked out line by line}
+Start at $x_t=1$, $v_t=0$, and choose $f_t=-2$ with $\Delta t=0.1$.
+\begin{align*}
+\text{Acceleration:}\quad &-1-0.15(0)-2=-3,\\
+\text{Velocity:}\quad &v_{t+1}=0+0.1(-3)=-0.30,\\
+\text{Position:}\quad &x_{t+1}=1+0.1(-0.30)=0.97,\\
+\text{Reward:}\quad &R_{t+1}=-0.1\left[0.97^2+0.1(-0.30)^2+0.02(-2)^2\right]\\
+&\phantom{R_{t+1}}=-0.1[0.9409+0.009+0.08]=-0.10299.
+\end{align*}
+The particle has moved closer to the origin, but it now has speed and has used actuator effort.
+\end{frame}
+
+\begin{frame}{Compare all three immediate outcomes}
+\begin{center}
+\begin{tabular}{rrrr}
+\toprule Force $f_t$ & $v_{t+1}$ & $x_{t+1}$ & $R_{t+1}$\\\midrule
+$-2$ & $-0.30$ & $0.97$ & $-0.10299$\\
+$0$ & $-0.10$ & $0.99$ & $-0.09811$\\
+$+2$ & $+0.10$ & $1.01$ & $-0.11011$\\\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+\item With zero force, the spring already accelerates the particle towards the origin.
+\item The inward force $-2$ moves it further, but adds force cost and more speed.
+\item Consequently, zero force has the highest reward \emph{on this one step}.
+\end{itemize}
+\key{This table does not identify the best first action over 80 steps. Its longer-term value depends on the subsequent trajectory and future actions.}
+\end{frame}
+
+% ORIGINAL 10
+\begin{frame}{One feedforward network, two different questions}
+\centering
+\begin{tikzpicture}[>=Latex,box/.style={draw=teal,rounded corners,fill=lightblue,align=center,minimum height=11mm}]
+\node[box,text width=25mm] (s) {Three inputs\\$x/1.5,v/1.5,\tau$};
+\node[box,text width=21mm,right=6mm of s] (h1) {32 neurons\\$\tanh$};
+\node[box,text width=21mm,right=6mm of h1] (h2) {32 neurons\\$\tanh$};
+\node[box,text width=31mm,above right=4mm and 8mm of h2] (a) {Actor head\\3 action scores};
+\node[box,text width=31mm,below right=4mm and 8mm of h2] (v) {Critic head\\1 return estimate};
+\draw[->,thick] (s)--(h1);\draw[->,thick](h1)--(h2);
+\draw[->,thick](h2)--(a);\draw[->,thick](h2)--(v);
+\end{tikzpicture}
+\medskip\par
+\textbf{Actor:} which action should I choose?\par
+\textbf{Critic:} how much total future reward should I expect from here?
+\medskip\par
+\small Scaling $x$ and $v$ by $1.5$ is an input normalization choice, not a physical law or clipping operation. The clock is already between zero and one.
+\end{frame}
+
+\begin{frame}{Why does the actor produce three logits?}
+There are exactly \textbf{three allowed actions}, so the actor produces one real-valued score for each:
+\[
+(z_0,z_1,z_2)\quad\longleftrightarrow\quad(f=-2,\ f=0,\ f=+2).
+\]
+\begin{itemize}
+\item A \textbf{logit} is an unrestricted score before conversion to probabilities.
+\item A logit may be negative. The three logits need not sum to one.
+\item A larger logit gives that action a larger probability after applying softmax.
+\end{itemize}
+\key{Three outputs are needed because there are three choices, not because the state has three components. A five-action controller would need five categorical logits.}
+\end{frame}
+
+\begin{frame}{Why does the critic produce only one value?}
+Let $G_t$ denote the sum of rewards still to come. The critic estimates
+\[
+V^\pi(s)=\E[G_t\mid S_t=s,\ \text{future actions follow }\pi].
+\]
+\begin{itemize}
+\item This is one number for the current state: the expected remaining return.
+\item It averages over the policy's next action and all later actions.
+\item It can be negative, and is not a probability or a proposed force.
+\end{itemize}
+\medskip
+An alternative function $Q^\pi(s,a)$ predicts return for a \emph{specified first action}. It would provide three action-specific values here.
+\key{Our actor outputs three action probabilities. Our state-value critic predicts one expected return. These are different tasks.}
+\end{frame}
+
+\begin{frame}{How shared features feed the two output heads}
+\begin{align*}
+\widetilde s&=(x/1.5,v/1.5,\tau),\\
+h_1&=\tanh(W_1\widetilde s+b_1),\qquad
+h_2=\tanh(W_2h_1+b_2),\\
+z&=W_{\rm actor}h_2+b_{\rm actor}\in\R^3,\\
+V_\phi(s)&=W_{\rm critic}h_2+b_{\rm critic}\in\R.
+\end{align*}
+\small
+$W$ denotes a weight matrix, $b$ a bias vector, and $h_1,h_2$ the learned features. The actor and critic share these hidden layers.\medskip\par
+The symbols $\theta$ and $\phi$ describe the actor and critic parameter sets, which overlap in the shared weights.
+\[
+\underbrace{(3\times32+32)}_{128}+\underbrace{(32\times32+32)}_{1056}
++\underbrace{(32\times3+3)}_{99}+\underbrace{(32\times1+1)}_{33}=1316.
+\]
+\end{frame}
+
+% ORIGINAL 11
+\begin{frame}{An action index is just a label for a force}
+The code labels the three choices $a=0,1,2$. It converts the selected label to a physical force using
+\[
+f=2(a-1).
+\]
+\begin{center}
+\begin{tabular}{ccl}
+\toprule Action index $a$ & Calculation & Applied force\\\midrule
+0 & $2(0-1)=-2$ & Push in the negative $x$ direction\\[5pt]
+1 & $2(1-1)=0$ & Apply no external force\\[5pt]
+2 & $2(2-1)=+2$ & Push in the positive $x$ direction\\\bottomrule
+\end{tabular}
+\end{center}
+This formula is a convenient lookup rule, not an equation of motion.\par
+No applied force still leaves the spring force and damping force active.
+\end{frame}
+
+\begin{frame}{Softmax turns three scores into three probabilities}
+\[
+\pi_\theta(a=j\mid s)=\frac{e^{z_j}}{e^{z_0}+e^{z_1}+e^{z_2}},\qquad j=0,1,2.
+\]
+For the illustrative logits $(-0.2,0.3,0.8)$, the denominator is approximately $4.394$.
+\begin{center}
+\begin{tabular}{crrrr}
+\toprule $a$ & Force & Logit $z_a$ & $e^{z_a}$ & Probability\\\midrule
+0 & $-2$ & $-0.2$ & $0.819$ & $0.186$\\
+1 & $0$ & $0.3$ & $1.350$ & $0.307$\\
+2 & $+2$ & $0.8$ & $2.226$ & $0.506$\\\bottomrule
+\end{tabular}
+\end{center}
+\small Probabilities sum to one before rounding. These are example outputs, not trained predictions at a specified oscillator state.
+\end{frame}
+
+\begin{frame}{Sampling and choosing the largest probability differ}
+For probabilities $(0.186,0.307,0.506)$ at a fixed state:
+\begin{description}
+\item[Sampling] Repeated independent draws select the three actions about $19\%$, $31\%$, and $51\%$ of the time. This permits exploration.
+\item[Greedy choice] Always choose the action with largest probability, here $a=2$, and hence $f=+2$.
+\end{description}
+The greedy choice is written
+\[
+a^*(s)=\arg\max_{a\in\{0,1,2\}}\pi_\theta(a\mid s).
+\]
+\textbf{arg max} returns the maximizing action index ($2$).\par
+\textbf{max} returns its probability ($0.506$), which is not an action.
+\key{Training samples actions. Evaluation reports sampled and greedy execution separately because they can generate different trajectories.}
+\end{frame}

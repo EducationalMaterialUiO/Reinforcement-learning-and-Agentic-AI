@@ -1,0 +1,80 @@
+{
+  "config": {
+    "horizon": 80,
+    "dt": 0.1,
+    "damping": 0.15,
+    "force": 2.0,
+    "n_envs": 32,
+    "hidden": 32,
+    "updates": 120,
+    "epochs": 4,
+    "minibatch": 256,
+    "lr": 0.0003,
+    "clip_eps": 0.2,
+    "value_coef": 0.5,
+    "entropy_coef": 0.01,
+    "max_grad_norm": 0.5,
+    "target_kl": 0.02,
+    "gamma": 1.0
+  },
+  "seeds": [
+    7,
+    19,
+    42
+  ],
+  "python": "3.12.12",
+  "torch": "2.7.0",
+  "numpy": "2.3.5",
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "device": "cpu",
+  "threads": 1,
+  "validation_bank_seed": 12001,
+  "test_bank_seed": 20261210,
+  "validation_episodes": 128,
+  "test_episodes": 256,
+  "checkpoint": "Final scheduled update for every seed",
+  "plotted_policy_seed": 7,
+  "summary": {
+    "stochastic": {
+      "means": [
+        -0.5664678212609794,
+        -0.5524709439554374,
+        -0.5691670265594675
+      ],
+      "mean": -0.5627019305919615
+    },
+    "greedy": {
+      "means": [
+        -0.586206031021149,
+        -0.5471114126889205,
+        -0.5911628399388604
+      ],
+      "mean": -0.5748267612163099
+    },
+    "random": {
+      "means": [
+        -6.2243358724346365,
+        -6.2243358724346365,
+        -6.2243358724346365
+      ],
+      "mean": -6.2243358724346365
+    },
+    "zero": {
+      "means": [
+        -2.7603971321120184,
+        -2.7603971321120184,
+        -2.7603971321120184
+      ],
+      "mean": -2.7603971321120184
+    },
+    "feedback": {
+      "means": [
+        -0.6886429552718027,
+        -0.6886429552718027,
+        -0.6886429552718027
+      ],
+      "mean": -0.6886429552718027
+    }
+  },
+  "source_sha256": "b0e041869c87e421e1516bf5e14c48ed4adb1420c75ba757dd2323276b0b1f81"
+}

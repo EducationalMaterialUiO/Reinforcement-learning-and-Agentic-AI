@@ -1,0 +1,435 @@
+[
+  {
+    "original": 1,
+    "first": 1,
+    "last": 1,
+    "titles": []
+  },
+  {
+    "original": 2,
+    "first": 2,
+    "last": 2,
+    "titles": [
+      "An overview, with one example followed all the way through"
+    ]
+  },
+  {
+    "original": 3,
+    "first": 3,
+    "last": 3,
+    "titles": [
+      "Where this introduction fits in the course"
+    ]
+  },
+  {
+    "original": 4,
+    "first": 4,
+    "last": 9,
+    "titles": [
+      "From prediction to decisions with consequences",
+      "The agent, environment and policy",
+      "The symbols describe one interaction step",
+      "What does a stochastic policy mean?",
+      "States, observations and the Markov property",
+      "The basic ingredients form a decision problem"
+    ]
+  },
+  {
+    "original": 5,
+    "first": 10,
+    "last": 12,
+    "titles": [
+      "The external force is a decision variable",
+      "What does ``at rest near the origin'' mean?",
+      "Constant forcing, periodic forcing and braking differ"
+    ]
+  },
+  {
+    "original": 6,
+    "first": 13,
+    "last": 13,
+    "titles": [
+      "Two loops: act now, learn between batches"
+    ]
+  },
+  {
+    "original": 7,
+    "first": 14,
+    "last": 18,
+    "titles": [
+      "Time step, horizon and clock are different quantities",
+      "Why choose 80 decisions?",
+      "The simulator advances velocity, then position",
+      "How does an episode start and end?",
+      "Why must the state include velocity and time remaining?"
+    ]
+  },
+  {
+    "original": 8,
+    "first": 19,
+    "last": 22,
+    "titles": [
+      "Reward is the negative cost of one step",
+      "Why square position, velocity and force?",
+      "Why multiply the cost by the time step?",
+      "Changing the reward changes what ``good control'' means"
+    ]
+  },
+  {
+    "original": 9,
+    "first": 23,
+    "last": 24,
+    "titles": [
+      "One action worked out line by line",
+      "Compare all three immediate outcomes"
+    ]
+  },
+  {
+    "original": 10,
+    "first": 25,
+    "last": 28,
+    "titles": [
+      "One feedforward network, two different questions",
+      "Why does the actor produce three logits?",
+      "Why does the critic produce only one value?",
+      "How shared features feed the two output heads"
+    ]
+  },
+  {
+    "original": 11,
+    "first": 29,
+    "last": 31,
+    "titles": [
+      "An action index is just a label for a force",
+      "Softmax turns three scores into three probabilities",
+      "Sampling and choosing the largest probability differ"
+    ]
+  },
+  {
+    "original": 12,
+    "first": 32,
+    "last": 33,
+    "titles": [
+      "Reward describes one step; return describes what follows",
+      "Compute returns backwards after an episode"
+    ]
+  },
+  {
+    "original": 13,
+    "first": 34,
+    "last": 35,
+    "titles": [
+      "The objective averages over many possible episodes",
+      "What do sampled episodes tell us?"
+    ]
+  },
+  {
+    "original": 14,
+    "first": 36,
+    "last": 36,
+    "titles": [
+      "Where this method sits in reinforcement learning"
+    ]
+  },
+  {
+    "original": 15,
+    "first": 37,
+    "last": 39,
+    "titles": [
+      "The actor learns by changing action probabilities",
+      "Why does a log probability appear?",
+      "For a trajectory, differentiate only the policy factors"
+    ]
+  },
+  {
+    "original": 16,
+    "first": 40,
+    "last": 41,
+    "titles": [
+      "The critic supplies a reference level for each state",
+      "Why subtracting a state baseline is legitimate"
+    ]
+  },
+  {
+    "original": 17,
+    "first": 42,
+    "last": 43,
+    "titles": [
+      "A negative return can still be better than expected",
+      "A numerical look at one actor-gradient contribution"
+    ]
+  },
+  {
+    "original": 18,
+    "first": 44,
+    "last": 45,
+    "titles": [
+      "Training the critic is a regression problem",
+      "Which quantities stay fixed during an update?"
+    ]
+  },
+  {
+    "original": 19,
+    "first": 46,
+    "last": 48,
+    "titles": [
+      "Why does PPO compare old and current probabilities?",
+      "The implementation standardizes actor advantages",
+      "The probability ratio defines a local objective"
+    ]
+  },
+  {
+    "original": 20,
+    "first": 49,
+    "last": 51,
+    "titles": [
+      "Clipping removes the incentive for overly large changes",
+      "Positive advantage: stop rewarding a large increase",
+      "Negative advantage: stop rewarding a large decrease"
+    ]
+  },
+  {
+    "original": 21,
+    "first": 52,
+    "last": 53,
+    "titles": [
+      "Read the clipping graph for positive advantage",
+      "Read the clipping graph for negative advantage"
+    ]
+  },
+  {
+    "original": 22,
+    "first": 54,
+    "last": 56,
+    "titles": [
+      "Entropy encourages continued exploration",
+      "Combine the actor and critic objectives into one loss",
+      "Three different controls on the update"
+    ]
+  },
+  {
+    "original": 23,
+    "first": 57,
+    "last": 58,
+    "titles": [
+      "Collect one batch of experience",
+      "Use the batch, then collect fresh experience"
+    ]
+  },
+  {
+    "original": 24,
+    "first": 59,
+    "last": 59,
+    "titles": [
+      "The simulator code follows the three equations"
+    ]
+  },
+  {
+    "original": 25,
+    "first": 60,
+    "last": 60,
+    "titles": [
+      "The actor and critic are ordinary PyTorch layers"
+    ]
+  },
+  {
+    "original": 26,
+    "first": 61,
+    "last": 61,
+    "titles": [
+      "Record a decision while the policy is frozen"
+    ]
+  },
+  {
+    "original": 27,
+    "first": 62,
+    "last": 62,
+    "titles": [
+      "The PPO code implements the two competing terms"
+    ]
+  },
+  {
+    "original": 28,
+    "first": 63,
+    "last": 63,
+    "titles": [
+      "What exactly produced the reported results?"
+    ]
+  },
+  {
+    "original": 29,
+    "first": 64,
+    "last": 65,
+    "titles": [
+      "How to read a learning curve",
+      "The learning curves show improvement during training"
+    ]
+  },
+  {
+    "original": 30,
+    "first": 66,
+    "last": 68,
+    "titles": [
+      "Which policies are being compared?",
+      "What do the two performance columns measure?",
+      "Interpret the held-out test comparison"
+    ]
+  },
+  {
+    "original": 31,
+    "first": 69,
+    "last": 71,
+    "titles": [
+      "One trajectory: follow position as physical time passes",
+      "The velocity plot tells us whether motion has settled",
+      "The applied force changes throughout the episode"
+    ]
+  },
+  {
+    "original": 32,
+    "first": 72,
+    "last": 75,
+    "titles": [
+      "A policy map asks what the network would do at each state",
+      "First map: colour identifies the most likely force",
+      "Second map: colour shows how concentrated the policy is",
+      "Read the network's outputs at three marked points"
+    ]
+  },
+  {
+    "original": 33,
+    "first": 76,
+    "last": 76,
+    "titles": [
+      "What this example establishes, and what to test next"
+    ]
+  },
+  {
+    "original": 34,
+    "first": 77,
+    "last": 77,
+    "titles": [
+      "The same interaction language extends to scientific agents"
+    ]
+  },
+  {
+    "original": 35,
+    "first": 78,
+    "last": 78,
+    "titles": [
+      "Acting with feedback and learning weights are different loops"
+    ]
+  },
+  {
+    "original": 36,
+    "first": 79,
+    "last": 79,
+    "titles": [
+      "A concrete extension: choosing scientific tools"
+    ]
+  },
+  {
+    "original": 37,
+    "first": 80,
+    "last": 80,
+    "titles": [
+      "Partial observation changes the information problem"
+    ]
+  },
+  {
+    "original": 38,
+    "first": 81,
+    "last": 81,
+    "titles": [
+      "How reinforcement learning and agentic AI can help each other"
+    ]
+  },
+  {
+    "original": 39,
+    "first": 82,
+    "last": 82,
+    "titles": [
+      "Evaluate the complete scientific task"
+    ]
+  },
+  {
+    "original": 40,
+    "first": 83,
+    "last": 83,
+    "titles": [
+      "A short classroom exercise and a laboratory extension"
+    ]
+  },
+  {
+    "original": 41,
+    "first": 84,
+    "last": 84,
+    "titles": [
+      "Run and modify the example"
+    ]
+  },
+  {
+    "original": 42,
+    "first": 85,
+    "last": 85,
+    "titles": [
+      "Supplement: the baseline identity"
+    ]
+  },
+  {
+    "original": 43,
+    "first": 86,
+    "last": 86,
+    "titles": [
+      "Supplement: be precise about the discount convention"
+    ]
+  },
+  {
+    "original": 44,
+    "first": 87,
+    "last": 87,
+    "titles": [
+      "Supplement: from Monte Carlo returns to TD and GAE"
+    ]
+  },
+  {
+    "original": 45,
+    "first": 88,
+    "last": 88,
+    "titles": [
+      "Supplement: a task end is different from a sampling cutoff"
+    ]
+  },
+  {
+    "original": 46,
+    "first": 89,
+    "last": 89,
+    "titles": [
+      "Supplement: monitoring the size of a policy update"
+    ]
+  },
+  {
+    "original": 47,
+    "first": 90,
+    "last": 90,
+    "titles": [
+      "Supplement: moving toward physical-science applications"
+    ]
+  },
+  {
+    "original": 48,
+    "first": 91,
+    "last": 91,
+    "titles": [
+      "Supplement: checks behind the demonstration"
+    ]
+  },
+  {
+    "original": 49,
+    "first": 92,
+    "last": 92,
+    "titles": [
+      "Reading and links"
+    ]
+  }
+]
