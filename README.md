@@ -91,19 +91,22 @@ can also be used as a self-study course.
   - From tables to a neural network: an actor which chooses among the three forces of the oscillator, and a critic which estimates the value
   - The policy gradient: why the log probability appears, and why a baseline can be subtracted
   - Proximal policy optimization (PPO): the probability ratio, the clipped objective, and the complete training loop in PyTorch
-  - How to read the results: learning curves, held-out tests, and the comparison with the references of weeks 1 and 2
+  - Three ways to use the same episodes: the policy gradient without and with a baseline, and PPO
+  - How to read the results: learning curves, diagnostics, held-out tests, and the comparison with the optimal policy of week 2
   - A first look at scientific agents: acting with feedback and learning weights are different loops
   - Lab session Friday February 5: the notebook and the exercises of week 3
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial)
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week3/week3.pdf), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week3/week3.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week3)
   - _Reading recommendation_: the [introduction to reinforcement learning and agentic AI](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/LectureNotes/Introduction_RL_Agentic_AI), Sutton and Barto, chapter 13, and Schulman et al, [Proximal Policy Optimization Algorithms](https://arxiv.org/abs/1707.06347)
 
 ## Week 4, Wednesday February 10, 2027. Monte Carlo and Temporal-Difference Learning
-  - Monte Carlo as learning from complete returns, and temporal-difference learning as one-step bootstrapping
-  - SARSA and Q-learning: on-policy and off-policy temporal-difference control
-  - Applications: quantum control, molecular dynamics, and robotics and control
-  - Why tabular methods break and why neural networks enter: overview of deep Q-networks, policy gradients and actor-critic methods
+  - Temporal-difference prediction: one-step bootstrapping, TD(0) against Monte Carlo, and n-step methods in between
+  - SARSA, Q-learning and Expected SARSA: on-policy and off-policy temporal-difference control, with the cliff as example
+  - Applications: the oscillator with a table (control), a qubit driven by noisy pulses (quantum control), and a cooling schedule for a Lennard-Jones system (molecular dynamics)
+  - Terminal and shaped rewards, and why learned policies must be compared with simple fixed rules
+  - Temporal-difference errors in the network of week 3: generalized advantage estimates
+  - Why tabular methods break and why neural networks enter
   - Lab session Friday February 12: the notebook and the exercises of week 4, and work on project 1
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial)
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week4/week4.pdf), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week4/week4.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week4)
   - _Reading recommendation_: [Lecture 3, Monte Carlo and Temporal Difference](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/LectureSlides/Lecture%203%20-%20Monte%20Carlo%20and%20Temporal%20Difference.pdf), and Sutton and Barto, chapters 5 and 6
 
 ## Week 5, Wednesday February 17, 2027. Introduction to Deep Reinforcement Learning
