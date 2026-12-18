@@ -109,22 +109,24 @@ can also be used as a self-study course.
   - _Reading recommendation_: [Lecture 3, Monte Carlo and Temporal Difference](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/LectureSlides/Lecture%203%20-%20Monte%20Carlo%20and%20Temporal%20Difference.pdf), and Sutton and Barto, chapters 5 and 6
 
 ## Week 5, Wednesday February 17, 2027. Introduction to Deep Reinforcement Learning
-  - Why deep reinforcement learning: when tables no longer work
-  - Value functions and policies as neural networks; losses and updates with stochastic gradient descent, Monte Carlo targets and temporal-difference semi-gradients
-  - Deep Q-learning: deep Q-networks, target networks and replay buffers
-  - Stochastic and continuous policies, policy gradients, advantages, actor-critic methods and proximal policy optimization
+  - Why deep reinforcement learning: what replaces the table, and why this is not supervised learning
+  - A value function as a neural network: Monte Carlo targets, temporal-difference targets and the semi-gradient, tested against the exact value function of the oscillator
+  - Deep Q-learning: deep Q-networks, the replay buffer and the target network, and what happens without them
+  - What a Q-network believes and what its policy gets; the action gap and Double DQN
+  - Where the deep methods sit: deep Q-networks, actor-critic methods and proximal policy optimization
   - Lab session Friday February 19: the notebook and the exercises of week 5, and work on project 1
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial)
-  - _Reading recommendation_: [Lecture 4, Intro to deep RL](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/LectureSlides/Lecture%204%20-%20Intro%20to%20deep%20RL.pdf), and Sutton and Barto, chapters 9, 10 and 13
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week5/week5.pdf), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week5/week5.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week5)
+  - _Reading recommendation_: [Lecture 4, Intro to deep RL](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/LectureSlides/Lecture%204%20-%20Intro%20to%20deep%20RL.pdf), and Sutton and Barto, chapters 9 and 10
 
 ## Week 6, Wednesday February 24, 2027. Function Approximation in Reinforcement Learning
-  - Why function approximation: large, continuous and high-dimensional state spaces
-  - Value-function approximation, squared-error and semi-gradient updates, and deep Q-learning
-  - Policy parametrization, policy gradients, actor-critic methods and proximal policy optimization
-  - Quantum state preparation as an application of deep reinforcement learning
+  - Linear function approximation: features, generalization and discrimination
+  - Where the methods end up: the best fit, the Monte Carlo solution and the temporal-difference fixed point (least-squares TD)
+  - When bootstrapping diverges: Baird's counterexample and the deadly triad
+  - Policies for continuous actions: a Gaussian policy and proximal policy optimization for the oscillator with a continuous force, compared with the linear-quadratic regulator
+  - Quantum state preparation as an application of deep reinforcement learning: one policy network for all target states of a qubit; reinforcement learning and optimal control
   - Lab session Friday February 26: the notebook and the exercises of week 6, and work on project 1
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial)
-  - _Reading recommendation_: [Lecture 5, Function Approximation](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/LectureSlides/Lecture%205%20-%20Function%20Approximation.pdf), and Sutton and Barto, chapters 9-11 and 13
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week6/week6.pdf), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week6/week6.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week6)
+  - _Reading recommendation_: [Lecture 5, Function Approximation](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/LectureSlides/Lecture%205%20-%20Function%20Approximation.pdf), and Sutton and Barto, chapters 9, 11 and 13
 
 ## Week 7, Wednesday March 3, 2027. Bayesian Statistics and Reinforcement Learning I
   - Bayesian inference inside reinforcement learning: priors, posteriors and uncertainty in the transitions
