@@ -1,20 +1,19 @@
 # Reinforcement Learning and AI Agents for the Physical Sciences
 
-This repository contains information about the course FYS4425/9425,
-Reinforcement Learning and AI Agents for the Physical Sciences (in the
-course catalog of the University of Oslo: Computational Physics II:
+This repository contains information about the course FYS4425/9425 at the University of Oslo, Norway
+(Computational Physics II:
 Reinforcement Learning and AI Agents for the Physical Sciences),
 spanning from weekly plans to lecture material and various reading
 assignments. The official course page is at
 https://www.uio.no/studier/emner/matnat/fys/FYS4425/.
 
-The first part of the course is reinforcement learning (RL): Markov
+The first part of the course deals with  reinforcement learning (RL): Markov
 decision processes, value functions and the Bellman equations, dynamic
 programming, Monte Carlo and temporal-difference learning, deep
 reinforcement learning with value-based, policy-gradient and
 actor-critic methods, and Bayesian reinforcement learning, with
 applications in quantum technology, molecular dynamics and control.
-The second part is AI agents: systems built around language models
+The second part is about AI agents. These are  systems built around language models
 which work with simulations, data and scientific software. Throughout
 we emphasize physical principles, the design of the reward, and
 reproducibility, and we compare with established numerical methods.
@@ -30,7 +29,7 @@ can also be used as a self-study course.
 - [Lecture slides](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/LectureNotes/LectureSlides) (Lectures 1-14)
 - [Introduction to reinforcement learning and agentic AI](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/LectureNotes/Introduction_RL_Agentic_AI) (slides, codes and notebook for the controlled oscillator and proximal policy optimization)
 - [Notebooks](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/Notebooks) from the first version of the course
-- [Literature](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/Literature), including the compendium of the course, Alsvik and Vestly, Introduction to Reinforcement Learning
+- [Literature](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/Literature)
 
 ### Textbooks used:
 - Sutton and Barto, Reinforcement Learning: An Introduction, second edition, see https://web.stanford.edu/class/psych209/Readings/SuttonBartoIPRLBook2ndEd.pdf
@@ -45,7 +44,7 @@ can also be used as a self-study course.
 ## Practicalities
 
 - The course is assessed through two projects. Each project counts 50% of the final grade. There is no final exam
-- Project 1 is on deep and Bayesian reinforcement learning for variational Monte Carlo, with deadline March 31, 2027, see the [project folder](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/Projects). Project 2 will be announced later
+- Project 1 is on deep and Bayesian reinforcement learning for variational Monte Carlo, with deadline March 31, 2027, see the [project folder](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/Projects). Project 2 will be announced later, with deadline June 1, 2027.
 - The lab and exercise sessions are used for the notebook and the exercises of the week, and for work on the projects
 - For the use of large language models in the projects, see the [LLM usage declaration guidelines](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/LLM_Usage_Declaration_Guidelines.md)
 - Recommended previous knowledge: FYS-STK4155 Applied Data Analysis and Machine Learning, or similar knowledge of neural networks, backpropagation and gradient descent
@@ -59,7 +58,7 @@ can also be used as a self-study course.
 - Monte Carlo and temporal-difference learning, SARSA and Q-learning
 - Function approximation and deep reinforcement learning: deep Q-networks, policy gradients, actor-critic methods and proximal policy optimization
 - Bayesian reinforcement learning: exploration, belief states and uncertainty
-- Applications in quantum technology, molecular dynamics, and robotics and control
+- Applications to selected themes by participants. These could be in quantum technology, molecular dynamics, and robotics and control, just to mention some few examples of areas of applications.
 
 ### AI agents
 - From reinforcement learning to agentic AI: language models, compound systems, tools and memory
