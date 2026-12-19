@@ -4,10 +4,9 @@ This repository contains information about the course FYS4425/9425 at the Univer
 (Computational Physics II:
 Reinforcement Learning and AI Agents for the Physical Sciences),
 spanning from weekly plans to lecture material and various reading
-assignments. The official course page is at
-https://www.uio.no/studier/emner/matnat/fys/FYS4425/.
+assignments. The official course page is at https://www.uio.no/studier/emner/matnat/fys/FYS4425/.
 
-The first part of the course deals with  reinforcement learning (RL): Markov
+The first part of the course deals with  reinforcement learning (RL) and includes topics like  Markov
 decision processes, value functions and the Bellman equations, dynamic
 programming, Monte Carlo and temporal-difference learning, deep
 reinforcement learning with value-based, policy-gradient and
