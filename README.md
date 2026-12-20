@@ -1,24 +1,26 @@
 # Reinforcement Learning and AI Agents for the Physical Sciences
 
-This repository contains information about the course FYS4425/9425 at the University of Oslo, Norway
-(Computational Physics II:
+This repository contains information about the course FYS4425/9425 at
+the University of Oslo, Norway (Computational Physics II:
 Reinforcement Learning and AI Agents for the Physical Sciences),
 spanning from weekly plans to lecture material and various reading
-assignments. The official course page is at https://www.uio.no/studier/emner/matnat/fys/FYS4425/.
+assignments. The official course page is at
+https://www.uio.no/studier/emner/matnat/fys/FYS4425/.
 
-The first part of the course deals with  reinforcement learning (RL) and includes topics like  Markov
-decision processes, value functions and the Bellman equations, dynamic
-programming, Monte Carlo and temporal-difference learning, deep
-reinforcement learning with value-based, policy-gradient and
-actor-critic methods, and Bayesian reinforcement learning, with
-applications in quantum technology, molecular dynamics and control.
-The second part is about AI agents. These are  systems built around language models
-which work with simulations, data and scientific software. Throughout
-we emphasize physical principles, the design of the reward, and
-reproducibility, and we compare with established numerical methods.
+The first part of the course deals with reinforcement learning (RL)
+and includes topics like Markov decision processes, value functions
+and the Bellman equations, dynamic programming, Monte Carlo and
+temporal-difference learning, deep reinforcement learning with
+value-based, policy-gradient and actor-critic methods, and Bayesian
+reinforcement learning, with applications in quantum technology,
+molecular dynamics and control.  The second part is about AI
+agents. These are systems built around language models which work with
+simulations, data and scientific software. Throughout we emphasize
+physical principles, the design of the reward, and reproducibility,
+and we compare with established numerical methods.
 
 The schedule is adaptive. The lecture plan for the spring 2027 (see
-below) follows the lecture slides of the course (Lectures 1-14) and an
+below) follows the lecture slides of the course and an
 introduction which follows one example, a controlled oscillator, from
 the formulation of the problem to a trained neural network. The course
 can also be used as a self-study course.
