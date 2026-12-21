@@ -19,11 +19,10 @@ simulations, data and scientific software. Throughout we emphasize
 physical principles, the design of the reward, and reproducibility,
 and we compare with established numerical methods.
 
-The schedule is adaptive. The lecture plan for the spring 2027 (see
-below) follows the lecture slides of the course and an
-introduction which follows one example, a controlled oscillator, from
-the formulation of the problem to a trained neural network. The course
-can also be used as a self-study course.
+The schedule below is tentative and will be adapted to the scientific
+interests of the participants.  The course can also be used as a
+self-study course. You can attend either in person or via zoom. All
+lectures will be recorded.
 
 ### Lecture slides, weekly material, notebooks and literature
 - [Weekly material](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial) (slides, Jupyter notebook and programs for each week), see also schedule below
@@ -40,7 +39,7 @@ can also be used as a self-study course.
 ### Time: Lectures each Wednesday at 215pm-4pm CET and lab and exercise sessions each Friday at 1015am-12pm CET
 - Lectures and lab sessions are in seminar room Ø434 (FØ434) in the Physics building, Department of Physics
 - First lecture Wednesday January 20, 2027, last lecture Wednesday May 19, 2027. First lab session Friday January 22, 2027, last lab session Friday May 21, 2027
-- No teaching on Wednesday March 24 and Friday March 26, 2027 (Easter)
+
 
 ## Practicalities
 
