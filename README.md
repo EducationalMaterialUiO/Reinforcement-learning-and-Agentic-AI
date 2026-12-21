@@ -129,19 +129,23 @@ lectures will be recorded.
   - _Reading recommendation_: [Lecture 5, Function Approximation](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/LectureSlides/Lecture%205%20-%20Function%20Approximation.pdf), and Sutton and Barto, chapters 9, 11 and 13
 
 ## Week 7, Wednesday March 3, 2027. Bayesian Statistics and Reinforcement Learning I
-  - Bayesian inference inside reinforcement learning: priors, posteriors and uncertainty in the transitions
-  - Exploration with Thompson sampling and upper confidence bounds
+  - Bayesian inference inside reinforcement learning: priors, posteriors, and epistemic and aleatoric uncertainty
+  - The multi-armed bandit and regret: greedy and epsilon-greedy rules, upper confidence bounds and Thompson sampling, and the Lai-Robbins bound
+  - A bandit from the laboratory: the calibration of a pulse for a qubit, with a prior which contains the physics
+  - Uncertainty in the transitions: Dirichlet posteriors and posterior sampling for a Markov decision process
   - Lab session Friday March 5: the notebook and the exercises of week 7, and work on project 1
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial)
-  - _Reading recommendation_: [Lecture 6, Bayesian statistics and reinforcement learning I](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/LectureSlides/Lecture%206%20-%20Bayesian%201.pdf), and Sutton and Barto, chapter 2
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week7/week7.pdf), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week7/week7.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week7)
+  - _Reading recommendation_: [Lecture 6, Bayesian statistics and reinforcement learning I](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/LectureSlides/Lecture%206%20-%20Bayesian%201.pdf), Sutton and Barto, chapter 2, and Russo et al., A Tutorial on Thompson Sampling
 
 ## Week 8, Wednesday March 10, 2027. Bayesian Statistics and Reinforcement Learning II
-  - The Bayes-adaptive viewpoint and belief states, and why exact Bayesian reinforcement learning is computationally hard
-  - Posterior sampling and optimism as approximations to Bayesian planning
-  - Uncertainty-aware model-free and deep reinforcement learning, with applications in quantum engineering, molecular dynamics and robotics
+  - The Bayes-adaptive viewpoint: belief states, the value of information, and Bayesian planning solved exactly for a small bandit
+  - Why exact Bayesian reinforcement learning is computationally hard, and posterior mean, posterior sampling and optimism as approximations
+  - Exploration or caution with an uncertain action
+  - Uncertainty for networks: an ensemble of deep Q-networks and the calibration of its disagreement
+  - Applications in quantum engineering, molecular dynamics and robotics
   - Lab session Friday March 12: the notebook and the exercises of week 8, and work on project 1
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial)
-  - _Reading recommendation_: [Lecture 7, Bayesian statistics and reinforcement learning II](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/LectureSlides/Lecture%207%20-%20Bayesian%202.pdf)
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week8/week8.pdf), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week8/week8.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week8)
+  - _Reading recommendation_: [Lecture 7, Bayesian statistics and reinforcement learning II](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/LectureSlides/Lecture%207%20-%20Bayesian%202.pdf), and Ghavamzadeh et al., Bayesian Reinforcement Learning: A Survey
 
 ## Week 9, Wednesday March 17, 2027. Reinforcement Learning for Quantum Applications
   - Quantum protocols as states, observations, actions, rewards and episodes
