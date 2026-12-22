@@ -148,21 +148,27 @@ lectures will be recorded.
   - _Reading recommendation_: [Lecture 7, Bayesian statistics and reinforcement learning II](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/LectureSlides/Lecture%207%20-%20Bayesian%202.pdf), and Ghavamzadeh et al., Bayesian Reinforcement Learning: A Survey
 
 ## Week 9, Wednesday March 17, 2027. Reinforcement Learning for Quantum Applications
-  - Quantum protocols as states, observations, actions, rewards and episodes
-  - State preparation, gate design, circuit design, feedback, quantum error correction and metrology
-  - Classical reinforcement learning for quantum systems, and quantum-enhanced reinforcement learning
+  - The quantum device as the environment: quantum protocols as states, observations, actions, rewards and episodes
+  - Circuit design as a search problem with an exact reference, and what Q-learning finds
+  - Gate design with rewards estimated from measurements: robust pulses, and the step from simulator to device
+  - Feedback and quantum error correction as a partially observed decision problem, and a learned decoder
+  - Metrology, classical reinforcement learning for quantum systems and quantum-enhanced reinforcement learning, and a checklist for a project
   - Lab session Friday March 19: work on finalizing project 1
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial)
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week9/week9.pdf), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week9/week9.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week9)
   - _Reading recommendation_: [Lecture 8, RL for Quantum Applications](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/LectureSlides/Lecture%208%20-%20RL%20for%20Quantum%20Applications.pdf), and Bukov and Marquardt, Reinforcement Learning for Quantum Technology, arXiv:2601.18953
 
 ## Wednesday March 24 and Friday March 26, 2027. Easter break, no classes
 
 ## Week 10, Wednesday March 31, 2027. Other Applications of Reinforcement Learning
   - Reinforcement learning as a method for controlled experimentation: when a scientific problem is (and is not) a reinforcement-learning problem
-  - Physics-informed models, molecules, robotics and scientific frontiers
+  - Control of a partial differential equation: surrogate models, physics-informed networks, constraints and safety filters
+  - Molecules: adaptive sampling, and estimates which stay correct when the agent chooses the data
+  - Robotics and control: from simulation to reality, residual learning and evidence from hardware
+  - Learning from records: off-policy evaluation, offline reinforcement learning and hidden causes
+  - A survey of applications, scientific frontiers, and a checklist for proposing a project
   - Deadline for project 1 is March 31
   - Lab session Friday April 2: the notebook and the exercises of week 10
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial)
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week10/week10.pdf), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week10/week10.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week10)
   - _Reading recommendation_: [Lecture 9, Other applications of RL](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/LectureSlides/Lecture%209%20-Other%20applications%20of%20RL.pdf)
 
 ## Week 11, Wednesday April 7, 2027. Summary of Reinforcement Learning, and from Reinforcement Learning to Agentic AI
