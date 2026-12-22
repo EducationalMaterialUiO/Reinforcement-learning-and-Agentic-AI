@@ -172,11 +172,14 @@ lectures will be recorded.
   - _Reading recommendation_: [Lecture 9, Other applications of RL](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/LectureSlides/Lecture%209%20-Other%20applications%20of%20RL.pdf)
 
 ## Week 11, Wednesday April 7, 2027. Summary of Reinforcement Learning, and from Reinforcement Learning to Agentic AI
-  - Summary of the reinforcement-learning part of the course
+  - Summary of the reinforcement-learning part of the course: one loop, one equation, the methods as answers to a few questions, and all methods for the oscillator on one scale
   - How the notions of reinforcement learning reappear in agentic AI: state, observation, action, feedback, policy, value and evaluation
+  - A tool call as an action with a value of information, and why an agent needs a calibrated model
+  - An agent loop with tools, schemas, memory and a stopping rule, and retrieved knowledge which may be out of date
   - Foundation models, tools, memory, retrieval and execution, and why scientific applications need them
+  - Tests as feedback, evaluation and trust
   - Lab session Friday April 9: the notebook and the exercises of week 11, and discussion of project 2
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial)
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week11/week11.pdf), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week11/week11.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week11)
   - _Reading recommendation_: [Lecture 10, RL summary and intro to Agents](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/LectureSlides/Lecture%2010%20-%20RL%20summary%20and%20intro%20to%20Agents.pdf)
 
 ## Week 12, Wednesday April 14, 2027. Introduction to Agentic AI
