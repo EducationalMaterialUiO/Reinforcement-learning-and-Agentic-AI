@@ -217,19 +217,24 @@ lectures will be recorded.
   - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week14/week14.pdf), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week14/week14.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week14)
   - _Reading recommendation_: [Lecture 13, Designing and Building AI Agents](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/LectureSlides/Lecture%2013%20-Designing%20and%20Building%20AI%20Agents.pdf), and Anthropic, [Building Effective Agents](https://www.anthropic.com/research/building-effective-agents)
 
-## Week 15, Wednesday May 5, 2027. Responsible Agents and the Agentic Future
+## Week 15, Wednesday May 5, 2027. Reinforcement Learning for Language Models, and One Task for Three Agents
+  - The course in three notions (learning to act; representing and processing information; planning, acting and evaluating), and policies which depend on a history
+  - A language model as a policy over tokens: pretraining as imitation, a reward model learned from pairwise preferences, and fine-tuning by a policy gradient with a penalty
+  - What happens when a learned reward is optimized without a trust region
+  - One instruction in words for the oscillator, solved by a reinforcement-learning agent, a model-based agent, and a scientific agent which uses both as tools and verifies what they deliver
+  - Lab session Friday May 7: the notebook and the exercises of week 15, and work on project 2
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week15/week15.pdf), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week15/week15.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week15)
+  - _Reading recommendation_: Christiano et al., [Deep reinforcement learning from human preferences](https://arxiv.org/abs/1706.03741), and Ouyang et al., [Training language models to follow instructions with human feedback](https://arxiv.org/abs/2203.02155)
+
+## Week 16, Wednesday May 12, 2027. Responsible Agents and the Agentic Future, and Summary of the Course
   - Limitations of the model against risks created by tools, memory, orchestration and deployment
   - Threat models for agent trajectories, and layered controls: least privilege, sandboxing, approval gates, provenance, monitoring and evaluation
   - Scientific validation which remains external to the proposing agent
   - Claims about future agents: measurements, extrapolations, assumptions and value judgements
-  - Lab session Friday May 7: work on project 2
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial)
-  - _Reading recommendation_: [Lecture 14, Responsible use of AI tools](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/LectureSlides/Lecture%2014%20-%20Responsible%20use%20of%20AI%20tools.pdf)
-
-## Week 16, Wednesday May 12, 2027. Summary of the Course
   - Summary of the course and perspectives
   - Lab session Friday May 14: work on project 2
   - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial)
+  - _Reading recommendation_: [Lecture 14, Responsible use of AI tools](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/LectureSlides/Lecture%2014%20-%20Responsible%20use%20of%20AI%20tools.pdf)
 
 ## Week 17, Wednesday May 19, 2027. Discussion of Projects
   - Discussion of and work on project 2
