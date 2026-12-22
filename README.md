@@ -187,8 +187,10 @@ lectures will be recorded.
   - Foundation models, compound workflows, agents based on language models, and multi-agent systems
   - The agent loop: observations, internal state, objectives, actions, feedback and stopping conditions
   - Retrieval, tool use, memory, planning, verification and human approval as architectural components
+  - A small transformer trained on a language with known entropy: lookup in context, attention maps, long contexts and contradictory evidence
+  - A model inside a system: retrieval, evidence which is missing or out of date, and a retry rule; long trajectories, verifiers, and committees with shared errors
   - Lab session Friday April 16: the notebook and the exercises of week 12, and work on project 2
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial)
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week12/week12.pdf), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week12/week12.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week12)
   - _Reading recommendation_: [Lecture 11, Intro to Agentic AI](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/LectureSlides/Lecture%2011%20-%20Intro%20to%20Agentic%20AI.pdf)
 
 ## Week 13, Wednesday April 21, 2027. AI Tools for Scientific Discovery
@@ -196,8 +198,11 @@ lectures will be recorded.
   - Assumptions, controls, observables, uncertainty, validation tests and stopping conditions
   - General-purpose language models, domain-specific foundation models, and agents built around them
   - Validation plans which detect conceptual, numerical, statistical and operational failure
+  - Which measurement tells hypotheses apart: the expected information gain for three explanations of an imperfect pulse
+  - A ladder of tests for generated code (a driven qubit and eight faulty implementations), and the objective of a robust design as a scientific choice
+  - A foundation model in miniature: what pretraining transfers, error bars outside the training data, and a screening cascade
   - Lab session Friday April 23: the notebook and the exercises of week 13, and work on project 2
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial)
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week13/week13.pdf), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week13/week13.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week13)
   - _Reading recommendation_: [Lecture 12, AI Tools for Scientific Discovery](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/LectureSlides/Lecture%2012%20-%20AI%20Tools%20for%20Scientific%20Discovery.pdf)
 
 ## Week 14, Wednesday April 28, 2027. Designing and Building AI Agents
@@ -205,8 +210,11 @@ lectures will be recorded.
   - Agent state, actions, observations, tools, budgets, approval gates and stopping conditions
   - Workflow and agent loops with typed interfaces and explicit control flow, and multi-agent roles and communication
   - Evaluation of complete trajectories: correctness, cost, latency, safety and reproducibility
+  - A titration bench as the example of the week: one call, a workflow and a bounded agent on the same task, and the frontier of cost and quality
+  - The harness of an agent: tool contracts, validation, idempotent retries and stopping rules, each measured by switching it off
+  - A supervisor and its workers: a ledger with ownership, the bound on the speedup, and verification before release
   - Lab session Friday April 30: the notebook and the exercises of week 14, and work on project 2
-  - _Weekly material_ (slides, codes and the exercises of the week): slides in PDF format and Jupyter notebook, to be added to the [weekly material folder](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial)
+  - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week14/week14.pdf), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week14/week14.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week14)
   - _Reading recommendation_: [Lecture 13, Designing and Building AI Agents](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/LectureSlides/Lecture%2013%20-Designing%20and%20Building%20AI%20Agents.pdf), and Anthropic, [Building Effective Agents](https://www.anthropic.com/research/building-effective-agents)
 
 ## Week 15, Wednesday May 5, 2027. Responsible Agents and the Agentic Future
