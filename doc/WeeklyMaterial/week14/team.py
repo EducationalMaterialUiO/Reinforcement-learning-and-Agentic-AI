@@ -1,9 +1,9 @@
 """A supervisor and its workers: when do several agents pay?  (week 14)
 
 A batch of 12 vials is to be brought to the target.  Every worker is the
-bounded agent of harness.py and has a bench of its own.  One supervisor
+bounded agent of harness.py. Each vial has a bench. One supervisor
 hands out the vials and releases them.  Time is counted in ticks: in one
-tick every busy worker makes one tool call, and the supervisor does one
+tick every busy worker takes one policy step, and the supervisor does one
 thing (it briefs a worker, or it verifies a returned vial with its own
 calibrated sensor).  Reading the status of its workers costs the supervisor
 5% of a tick per busy worker.
@@ -17,7 +17,7 @@ was used).  What is compared:
                 worker takes any vial which has not been reported, looks at
                 it, and leaves it alone if somebody has already started
     chained     the vials are independent, or vial k may only be started
-                when vial k-1 has been released (a dilution series)
+                when vial k-1 has been released or returned
     verify      the supervisor measures every returned vial before it is
                 released, or it trusts the package (the workers have not
                 calibrated their sensors)
@@ -65,7 +65,7 @@ class Worker:
         self.seen.add(task.sample)
 
     def step(self):
-        """One tool call.  Returns a package when the work has stopped."""
+        """One policy step (possibly several tool calls). Returns a package when the work has stopped."""
         if self.agent.step():
             return None
         package = Package(self.task.sample, self.agent.status, self.agent.level, self.agent.calls,
@@ -77,6 +77,8 @@ class Worker:
 def run_batch(workers, ledger=True, chained=False, verify=True, calibrated=True, surprise=0.1, seed=0):
     """One batch.  Returns [ticks, actions, released and right, released
     and wrong, handed to a person, overshoots]."""
+    if not isinstance(workers, (int, np.integer)) or workers < 1:
+        raise ValueError("need a positive number of workers")
     rng = np.random.default_rng(seed)
     labs = [make_lab(1000 * seed + k, surprise) for k in range(SAMPLES)]
     state = ["open"] * SAMPLES                   # open, claimed, reported, released, returned
@@ -111,9 +113,14 @@ def run_batch(workers, ledger=True, chained=False, verify=True, calibrated=True,
                 if choice:
                     k = int(rng.choice(choice))
                     worker.start(Delegation(k, 1.0, 40), labs[k])
-        # ---- the workers: one tool call each
+        # ---- the workers: one policy step each
         for worker in team:
             if worker.agent is None:
+                continue
+            if not ledger and state[worker.task.sample] != "open":
+                # A package is already in the inbox. Cancel stale work so
+                # a concurrent worker cannot change an inspected vial.
+                worker.agent = None
                 continue
             package = worker.step()
             actions += 1
@@ -123,6 +130,8 @@ def run_batch(workers, ledger=True, chained=False, verify=True, calibrated=True,
             elif state[package.sample] == "open" or ledger:
                 state[package.sample] = "reported"
                 inbox.append(package)
+    if any(s not in ("released", "returned") for s in state):
+        raise RuntimeError("batch unfinished after 2000 ticks")
     x = np.array([lab.x for lab in labs])
     right = np.abs(x - 1.0) <= TOLERANCE
     released = np.array([s == "released" for s in state])
@@ -132,6 +141,8 @@ def run_batch(workers, ledger=True, chained=False, verify=True, calibrated=True,
 
 def run_team(workers, batches=200, **options):
     """The mean of `run_batch` over many batches."""
+    if batches <= 0:
+        raise ValueError("need at least one batch")
     return np.mean([run_batch(workers, seed=seed, **options) for seed in range(batches)], axis=0)
 
 
@@ -148,7 +159,7 @@ def best_size(results, value_of_time):
 
 
 def bound(workers, total, supervisor=2 * SAMPLES):
-    """A supervisor and n workers cannot be faster than either part alone."""
+    """Ideal overlap bound for fixed work and fixed supervisor duties."""
     return total / max(supervisor, (total - supervisor) / workers)
 
 
@@ -158,7 +169,7 @@ if __name__ == "__main__":
     base = run_team(1)
     serial = 2 * SAMPLES / base[1]
     print(f"A batch of {SAMPLES} vials: {base[1]:.1f} actions, of which {2 * SAMPLES} by the supervisor "
-          f"(serial share {serial:.3f}; Amdahl's limit {1 / serial:.1f})")
+          f"(serial share {serial:.3f}; ideal supervisor limit {1 / serial:.1f})")
     print("Independent vials, a ledger: workers, ticks, speedup (against one agent which does everything, "
           "one action per tick), bound, Amdahl, actions, right, to a person")
     for n in SIZES:

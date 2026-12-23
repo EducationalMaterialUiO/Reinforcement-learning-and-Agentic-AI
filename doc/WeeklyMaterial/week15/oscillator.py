@@ -33,7 +33,7 @@ def step(x, v, f):
 
 
 class Oscillator:
-    """The same task with the reset/step interface of Gymnasium.
+    """A minimal reset/step interface. Step returns (state, reward, terminated).
 
     The state is S_t = (x_t, v_t, tau_t) with tau_t = 1 - t/H the fraction of
     the horizon which remains.  An action is an index 0, 1 or 2.

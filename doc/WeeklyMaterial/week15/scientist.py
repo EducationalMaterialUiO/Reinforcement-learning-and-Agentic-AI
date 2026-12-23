@@ -15,8 +15,8 @@ Three agents work on it.
              for the same reward, from the equations of motion
     Agent 3  a scientific agent (weeks 11 to 14): it turns the instruction
              into criteria which can be measured, calls designers as tools
-             (among them agents 1 and 2), verifies every candidate with a
-             simulator it does not let the designers touch, diagnoses what
+             (among them agents 1 and 2), runs fixed checks on every candidate
+             using the same starts, diagnoses what
              failed, and chooses a remedy
 
 The designers are numerical methods.  The policy of agent 3 (`next_step`,
@@ -79,6 +79,8 @@ def simulate(candidate, damping=DAMPING, noise=0.0, seed=0, starts=BANK):
 def settling_time(radius):
     """The time after which every start stays within the tolerance."""
     late = np.flatnonzero(radius.max(axis=1) > TOLERANCE)
+    if len(late) and late[-1] == len(radius) - 1:
+        return np.inf  # right censored, no settling observed
     return DT * (late[-1] + 2) if len(late) else DT
 
 
@@ -90,7 +92,7 @@ CHECKS = {"nominal": dict(dampings=(DAMPING,), noise=0.0, seeds=(0,)),
 
 def verify(candidate, check):
     """Is the oscillator at rest by the deadline, in every case of the
-    check?  Returns (passed, the worst settling time, the largest effort)."""
+    check?  Returns (passed, the worst settling time, the largest mean effort across cases)."""
     case = CHECKS[check]
     worst, effort = 0.0, 0.0
     for damping in case["dampings"]:
@@ -152,12 +154,14 @@ def learn_policy(weight=0.02, iterations=400, batch=256, rate=0.05, sigma=0.3, s
 def first_gain(A, B, steps):
     """The gain of the first force of the plan with the least effort which
     brings s to rest in `steps` decisions (according to the model)."""
+    if steps < 2:
+        raise ValueError("the two-state reachability matrix needs at least two steps")
     reach = np.array([np.linalg.matrix_power(A, steps - 1 - t) @ B for t in range(steps)]).T
     return (reach.T @ np.linalg.solve(reach @ reach.T, np.linalg.matrix_power(A, steps)))[0]
 
 
 def plan_open_loop(starts=BANK):
-    """The forces of least effort which bring every start to rest at the
+    """The forces of least effort which bring every start to exactly zero at the
     deadline, computed once from the model and then played back."""
     A, B = linear_model()
     steps = int(round(DEADLINE / DT))
@@ -195,6 +199,8 @@ def tune_feedback(dampings=(DAMPING,), grid=np.linspace(0.0, 3.0, 61)):
                 late = np.maximum(late, np.hypot(x, v).max(axis=1))
         ok &= late <= TOLERANCE
         effort = np.maximum(effort, used.mean(axis=1))
+    if not ok.any():
+        raise ValueError("no gain on this grid meets the deadline")
     best = np.where(ok, effort, np.inf).argmin()
     name = "fixed gains tuned at the nominal damping" if len(dampings) == 1 else "fixed gains tuned over the range"
     return Candidate(name, stationary([k1[best], k2[best]]), uses="simulator", tuned_on=tuple(dampings),
@@ -215,8 +221,11 @@ def tune_guard(arrivals=np.arange(5.0, 2.9, -0.2), shortest=(6, 8, 10, 12, 15), 
                     worst = max(worst, settling_time(simulate(candidate, damping, SENSOR_NOISE, seed)[0]))
                     episodes += len(BANK)
             effort = simulate(candidate)[1].mean()
+            episodes += len(BANK)  # nominal effort is also simulated
             if worst <= DEADLINE - DT + 1e-9 and effort < cost:
                 best, cost = candidate, effort
+    if best is None:
+        raise ValueError("no replanning candidate meets the requested margin")
     best.uses, best.tuned_on, best.episodes = "model and simulator", (RANGE[0], DAMPING, RANGE[1]), episodes
     return best
 
@@ -227,22 +236,22 @@ TOOLS = {"learn": learn_policy, "regulator": design_lqr, "plan": plan_open_loop,
 
 
 # ---------------------------------------------------------------- agent 3
-def diagnose(candidate, bound):
+def diagnose(candidate, benchmark):
     """What is wrong with a verified candidate, in one of a few words."""
     passed = {check: verdict[0] for check, verdict in candidate.verdicts.items()}
     if not passed["nominal"]:
         return "misses the deadline"
     if not passed["damping"]:
         return "no feedback" if candidate.plan is not None else "tuned at one damping"
-    if bound is None:
-        return "bound unknown"
+    if benchmark is None:
+        return "benchmark unknown"
     if not passed["noise"]:
         return "amplifies noise" if np.abs(candidate.gains).max() > 10 else "no margin"
-    return "wasteful" if candidate.verdicts["nominal"][2] > 1.15 * bound else "accept"
+    return "wasteful" if candidate.verdicts["nominal"][2] > 1.15 * benchmark else "accept"
 
 
 REMEDY = {"start": "learn",                         # begin with what the course has: the reward and its two solvers
-          "bound unknown": "plan",                  # ask what the least possible effort is
+          "benchmark unknown": "plan",                  # compute the exact-arrival benchmark
           "no feedback": "feedback",                # act on what is measured
           "tuned at one damping": "robust feedback",
           "no margin": "replan",                    # combine the plan with feedback
@@ -256,16 +265,18 @@ class Scientist:
 
     def __init__(self, budget=12):
         self.record, self.log, self.budget = [], [], budget
-        self.bound, self.calls = None, 0
+        self.benchmark, self.calls = None, 0
 
     def next_step(self):
         """The policy: which tool to call next, or None to stop."""
+        if self.calls >= self.budget:
+            return None
         if not self.record:
             return REMEDY["start"]
         if len(self.record) == 1:
             return "regulator"                      # the same objective by an independent route
-        finding = diagnose(self.record[-1], self.bound)
-        if finding == "accept" or self.calls >= self.budget:
+        finding = diagnose(self.record[-1], self.benchmark)
+        if finding == "accept":
             return None
         return REMEDY[finding]
 
@@ -276,9 +287,9 @@ class Scientist:
             for check in CHECKS:                    # the verifier decides, not the designer
                 candidate.verdicts[check] = verify(candidate, check)
             if candidate.plan is not None and candidate.verdicts["nominal"][0]:
-                self.bound = candidate.verdicts["nominal"][2]        # nothing can use less effort
+                self.benchmark = candidate.verdicts["nominal"][2]        # exact arrival under nominal dynamics
             self.record.append(candidate)
-            self.log.append((tool, candidate.name, diagnose(candidate, self.bound)))
+            self.log.append((tool, candidate.name, diagnose(candidate, self.benchmark)))
         return self
 
     def best(self):
@@ -292,16 +303,25 @@ class Scientist:
             marks = "  ".join(f"{'pass' if c.verdicts[k][0] else 'FAIL'} {c.verdicts[k][1]:3.1f}" for k in CHECKS)
             lines.append(f"{number:2d} {name:52s} {c.verdicts['nominal'][2]:5.3f}   {marks}  {finding}")
         chosen = self.best()
+        if chosen is None:
+            return lines + ["No candidate passed every check."]
+        if self.benchmark is None:
+            return lines + [f"Best passing candidate so far: {chosen.name}. No benchmark computed."]
         lines.append(f"Recommended: {chosen.name} (effort {chosen.verdicts['nominal'][2]:.3f}, "
-                     f"{chosen.verdicts['nominal'][2] / self.bound:.2f} times the least possible {self.bound:.3f}; "
-                     f"at most {max(v[2] for v in chosen.verdicts.values()):.3f} over the range, with noise)")
+                     f"{chosen.verdicts['nominal'][2] / self.benchmark:.2f} times the exact-arrival benchmark {self.benchmark:.3f}; "
+                     f"at most {max(v[2] for v in chosen.verdicts.values()):.3f} mean effort over tested cases)")
         lines.append(f"Assumptions which were tested: damping in {RANGE}, sensor noise {SENSOR_NOISE}.  "
                      f"Not tested: delays, a force limit other than {LIMIT}, other starts.")
         return lines
 
 
 if __name__ == "__main__":
-    print("The instruction in numbers: radius below", TOLERANCE, "from time", DEADLINE, "on, for 256 starts, |f| <=", LIMIT)
+    print("The instruction in numbers: radius at most", TOLERANCE, "from time", DEADLINE, "through the simulated horizon, for 256 starts, |f| <=", LIMIT)
+    plan = plan_open_loop()
+    scaled = Candidate("96 percent of the plan", plan=0.96 * plan.plan)
+    radius, effort = simulate(scaled)
+    print(f"Scaled plan at nominal damping: effort {effort.mean():.5f}, "
+          f"largest radius from the deadline {radius[int(round(DEADLINE / DT))-1:].max():.5f}")
     one, two = learn_policy(), design_lqr()
     for agent, c in (("Agent 1", one), ("Agent 2", two)):
         radius, effort = simulate(c)

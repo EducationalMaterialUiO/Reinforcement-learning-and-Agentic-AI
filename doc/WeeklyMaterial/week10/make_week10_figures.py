@@ -47,7 +47,7 @@ def figure_rod(runs, save=None):
         axes[0].plot(x, pad(runs["hold"]["field"][step]), color=RED, lw=1.2, ls="--", alpha=shade)
         axes[0].plot(x, pad(runs["reference"]["field"][step]), color=BLUE, lw=1.4, alpha=shade)
     axes[0].plot([], [], color=RED, ls="--", label="constant power")
-    axes[0].plot([], [], color=BLUE, label="optimal feedback")
+    axes[0].plot([], [], color=BLUE, label="clipped LQR")
     axes[0].plot(X_ROD[SENSORS], 0 * SENSORS - 0.04, "k^", ms=4, label="sensors")
     axes[0].set_xlabel("position $x$")
     axes[0].set_ylabel("temperature")
@@ -56,12 +56,12 @@ def figure_rod(runs, save=None):
     time = DT * np.arange(STEPS)
     for name, color, ls in (("hold", RED, "--"), ("reference", BLUE, "-"), ("filter, margin 0.03", GREEN, "-")):
         axes[1].step(time, runs[name]["power"], color=color, ls=ls, lw=1.3, where="post",
-                     label={"hold": "constant power", "reference": "optimal feedback (true model)",
+                     label={"hold": "constant power", "reference": "clipped LQR (true model)",
                             "filter, margin 0.03": "surrogate with safety filter"}[name])
     axes[1].set_xlim(0, 1.2)
     axes[1].set_xlabel("time")
     axes[1].set_ylabel("heater power $a_t$")
-    axes[1].set_title("(b) full power first, then back to the holding power", fontsize=9)
+    axes[1].set_title("(b) constant and time-dependent power", fontsize=9)
     axes[1].legend(frameon=False, fontsize=7.5)
     fig.tight_layout()
     if save:
@@ -85,29 +85,29 @@ def figure_safety(runs, search, save=None):
     """(a) the highest temperature in time; (b) search with the solver."""
     fig, axes = plt.subplots(1, 2, figsize=(10.0, 3.1))
     time = DT * np.arange(1, STEPS + 1)
-    for name, color, ls, label in (("reference", BLUE, "-", "optimal feedback, no limit"),
+    for name, color, ls, label in (("reference", BLUE, "-", "clipped LQR, no temperature filter"),
                                    ("filter, margin 0", YELLOW, "-", "safety filter, margin 0"),
                                    ("filter, margin 0.03", GREEN, "-", "safety filter, margin 0.03")):
         axes[0].plot(time, runs[name]["field"].max(axis=1), color=color, ls=ls, lw=1.4, label=label)
     axes[0].axhline(U_MAX, color="k", lw=0.8, ls=":")
     axes[0].text(1.98, U_MAX + 0.006, "limit", fontsize=7.5, ha="right")
     axes[0].set_xlim(0, 2)
-    axes[0].set_ylim(0.6, 1.2)
+    axes[0].set_ylim(0, 1.3)
     axes[0].set_xlabel("time")
     axes[0].set_ylabel("highest temperature in the rod")
     axes[0].set_title("(a) the limit, the filter, and its margin", fontsize=9)
     axes[0].legend(frameon=False, fontsize=7.5, loc="lower right")
-    episodes = 16 * np.arange(1, 41)
+    episodes = 16 * np.arange(1, len(search["penalty"][0][0]) + 1)
     for name, color, label in (("no constraint", BLUE, "no constraint"), ("penalty", RED, "penalty on the peak"),
                                ("filter", GREEN, "safety filter, margin 0.05")):
         curves, unsafe = search[name]
         axes[1].plot(episodes, curves[:, :, 0].mean(axis=0), color=color, lw=1.4,
-                     label=f"{label}: {unsafe.mean():.0f} unsafe episodes")
+                     label=f"{label}: {unsafe.mean():.0f} violations per run")
     axes[1].axhline(runs["reference"]["cost"], color=GREY, lw=0.8, ls="--")
-    axes[1].set_ylim(0.066, 0.09)
-    axes[1].set_xlabel("episodes on the solver")
+    axes[1].set_ylim(bottom=0.066)
+    axes[1].set_xlabel("training episodes")
     axes[1].set_ylabel("cost of the current gain")
-    axes[1].set_title("(b) model-free search for a feedback gain", fontsize=9)
+    axes[1].set_title("(b) search for a feedback gain", fontsize=9)
     axes[1].legend(frameon=False, fontsize=7.5)
     fig.tight_layout()
     if save:
@@ -141,7 +141,7 @@ def figure_sampling(found, first, save=None):
                  label="from a histogram of the visits")
     one = first["continue"].sum(axis=1)
     axes[0].fill_between(X_WELL, 0, 12 * one / one.max(), color=YELLOW, alpha=0.35, lw=0,
-                         label="visits of one long simulation")
+                         label="long run visits (rescaled)")
     axes[0].set_ylim(-0.5, 20)
     axes[0].set_xlabel("position $x$")
     axes[0].set_ylabel("free energy ($kT$)")
@@ -167,24 +167,24 @@ def figure_offline(evaluation, offline, save=None):
     fig, axes = plt.subplots(1, 2, figsize=(10.0, 3.1))
     truth = plan(dynamics())[1]
     bins = np.linspace(0, 2, 61)
-    for column, color, label in ((0, RED, "importance sampling"), (1, YELLOW, "weighted importance sampling"),
+    for column, color, label in ((0, RED, "IS, fitted behavior"), (1, YELLOW, "normalized IS"),
                                  (2, BLUE, "fitted model")):
         axes[0].hist(np.clip(evaluation[:, column], 0, 2), bins=bins, color=color, alpha=0.6, label=label)
     axes[0].axvline(truth, color="k", lw=0.8, ls=":")
-    axes[0].set_ylim(0, 60)
+    axes[0].set_ylim(bottom=0)
     axes[0].set_xlabel("estimated value of the optimal policy (values above 2 at 2)")
     axes[0].set_ylabel("data sets (of 200)")
-    axes[0].set_title("(a) 1000 records, 200 times: three estimators (dotted: truth)", fontsize=9)
+    axes[0].set_title("(a) 1000 records per run (dotted line shows true value)", fontsize=9)
     axes[0].legend(frameon=False, fontsize=7.5)
     sizes = np.array(list(offline))
     rows = np.array([offline[n] for n in sizes])
     axes[1].semilogx(sizes, rows[:, 0], color=RED, lw=1.4, marker="o", ms=3, label="greedy: true value")
-    axes[1].semilogx(sizes, rows[:, 1], color=RED, lw=1.0, ls="--", marker="o", ms=3, label="greedy: promised by its model")
+    axes[1].semilogx(sizes, rows[:, 1], color=RED, lw=1.0, ls="--", marker="o", ms=3, label="greedy, model estimate")
     axes[1].semilogx(sizes, rows[:, 2], color=BLUE, lw=1.4, marker="o", ms=3, label="pessimistic: true value")
     axes[1].axhline(truth, color="k", lw=0.8, ls=":")
     axes[1].axhline(policy_value(dynamics(), CLINICIAN), color=GREY, lw=0.8, ls="--")
     axes[1].text(sizes[-1], policy_value(dynamics(), CLINICIAN) + 0.006, "the clinicians", fontsize=7.5, ha="right", color=GREY)
-    axes[1].text(sizes[-1], truth + 0.006, "optimal", fontsize=7.5, ha="right")
+    axes[1].text(sizes[-1], truth + 0.009, "optimal", fontsize=7.5, ha="right")
     axes[1].set_xlabel("patients in the records")
     axes[1].set_ylabel("probability of recovery")
     axes[1].set_title("(b) a new policy from the records", fontsize=9)
@@ -205,7 +205,7 @@ if __name__ == "__main__":
     for name, (curves, unsafe) in search.items():
         print(f"  search, {name:14s}: cost after 80, 160, 640 episodes "
               + " ".join(f"{curves[:, i, 0].mean():.4f}" for i in (4, 9, 39))
-              + f"; peak {curves[:, -1, 1].mean():.3f}; unsafe episodes {unsafe.mean():.0f}")
+              + f"; peak {curves[:, -1, 1].mean():.3f}; violations per run {unsafe.mean():.0f}")
     figure_safety(runs, search, "week10_safety.pdf")
     found, first = experiment_sampling()
     print("Wells found after 50, 100, 200, 400 trajectories (mean of 50 runs)")

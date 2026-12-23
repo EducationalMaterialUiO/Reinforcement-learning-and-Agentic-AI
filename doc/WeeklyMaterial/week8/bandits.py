@@ -25,6 +25,7 @@ Run:  python bandits.py     (prints the numbers quoted on the slides)
 """
 import numpy as np
 from scipy.stats import beta
+from scipy.special import rel_entr
 
 PROBS = np.array([0.15, 0.30, 0.45, 0.55, 0.60])     # the arms of the lecture
 
@@ -46,6 +47,10 @@ def summary(a, b, level=0.95):
 def choose(method, t, successes, counts, rng, prior=(1.0, 1.0), epsilon=0.1):
     """The arm for every run in round t (t = 1, 2, ...).  successes and
     counts have the shape [runs, arms]."""
+    if method not in ("greedy", "eps-greedy", "ucb1", "bayes-ucb", "thompson"):
+        raise ValueError("unknown bandit method")
+    if t < 1 or not 0 <= epsilon <= 1:
+        raise ValueError("require round t >= 1 and epsilon in [0, 1]")
     runs, arms = counts.shape
     a, b = prior[0] + successes, prior[1] + counts - successes
     if method == "thompson":
@@ -58,7 +63,9 @@ def choose(method, t, successes, counts, rng, prior=(1.0, 1.0), epsilon=0.1):
         score[counts == 0] = np.inf                      # every arm once
     else:                                                # greedy, eps-greedy
         score = a / (a + b)
-    arm = (score + 1e-9 * rng.random((runs, arms))).argmax(axis=1)   # random ties
+    # Tiny jitter breaks finite ties. Unvisited UCB1 arms tie at infinity,
+    # so argmax initializes them in index order.
+    arm = (score + 1e-9 * rng.random((runs, arms))).argmax(axis=1)
     if method == "eps-greedy":
         explore = rng.random(runs) < epsilon
         arm[explore] = rng.integers(0, arms, explore.sum())
@@ -70,7 +77,14 @@ def run_bandit(method, probs=PROBS, horizon=5000, runs=1000, seed=0, **options):
     cumulative regret of every run [runs, horizon], and the number of pulls
     and of successes of every arm at the end [runs, arms]."""
     rng = np.random.default_rng(seed)
-    probs = np.broadcast_to(probs, (runs, np.shape(probs)[-1]))
+    probs = np.asarray(probs, dtype=float)
+    if probs.ndim not in (1, 2) or probs.shape[-1] == 0 or runs < 1 or horizon < 1:
+        raise ValueError("supply nonempty arms, a positive horizon and positive runs")
+    if not np.all((0 <= probs) & (probs <= 1)):
+        raise ValueError("success probabilities must be in [0, 1]")
+    if not all(np.all(np.asarray(x) > 0) for x in options.get("prior", (1, 1))):
+        raise ValueError("Beta parameters must be positive")
+    probs = np.broadcast_to(probs, (runs, probs.shape[-1]))
     successes, counts = np.zeros(probs.shape), np.zeros(probs.shape)
     regret = np.zeros((runs, horizon))
     rows = np.arange(runs)
@@ -85,12 +99,18 @@ def run_bandit(method, probs=PROBS, horizon=5000, runs=1000, seed=0, **options):
 
 def kl_bernoulli(p, q):
     """Kullback-Leibler divergence between Bernoulli(p) and Bernoulli(q)."""
-    return p * np.log(p / q) + (1 - p) * np.log((1 - p) / (1 - q))
+    p, q = np.asarray(p), np.asarray(q)
+    if not np.all((0 <= p) & (p <= 1) & (0 <= q) & (q <= 1)):
+        raise ValueError("Bernoulli probabilities must be in [0, 1]")
+    return rel_entr(p, q) + rel_entr(1 - p, 1 - q)
 
 
 def lai_robbins(probs=PROBS):
-    """The constant c of the Lai-Robbins bound: no rule which works for all
-    bandits can have a regret which grows more slowly than c ln T."""
+    """Coefficient in the asymptotic expected regret lower bound for
+    uniformly efficient policies on Bernoulli bandits with interior means."""
+    probs = np.asarray(probs, dtype=float)
+    if probs.ndim != 1 or not probs.size or not np.all((probs > 0) & (probs < 1)):
+        raise ValueError("supply a vector of Bernoulli means in (0, 1)")
     best = probs.max()
     worse = probs[probs < best]
     return float(np.sum((best - worse) / kl_bernoulli(worse, best)))
@@ -119,4 +139,4 @@ if __name__ == "__main__":
     print(f"  c ln T      {c * np.log(100):6.1f} {c * np.log(1000):7.1f} {c * np.log(5000):7.1f}")
     regret, counts, _ = run_bandit("greedy")
     stuck = (counts.argmax(axis=1) != len(PROBS) - 1).mean()
-    print(f"greedy: {100 * stuck:.0f}% of the runs end on a wrong arm")
+    print(f"greedy: {100 * stuck:.0f}% of runs pulled a suboptimal arm most often")

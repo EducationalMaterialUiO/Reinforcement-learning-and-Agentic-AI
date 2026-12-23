@@ -1,0 +1,911 @@
+%% FYS4425/9425, spring 2027.  Week 5, Wednesday February 17, 2027.
+%% Introduction to deep reinforcement learning: value functions as neural
+%% networks (Monte Carlo and semi-gradient TD targets), deep Q-learning with
+%% a replay buffer and a target network, what each of the two devices does,
+%% and where DQN, actor-critic methods and PPO sit relative to each other.
+%% Sources (all in doc/BookML/FYS4425 of the MachineLearning repository):
+%%   LectureSlides/Lecture 4 - Intro to deep RL.pdf
+%%   Notebooks/week4.ipynb  (value and policy networks on a small line world)
+%%   WeeklySlides/week3 and week4 (the oscillator, PPO, the Q-table)
+%% The figures week5_*.pdf are written by make_week5_figures.py; the same
+%% code is in week5.ipynb. Chapter 21 reports the three-seed runs.
+%% The notebook runs one seed. Results may vary across PyTorch builds.
+%% Build:  pdflatex week5.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs,array}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\graphicspath{{./}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+\newcommand{\takeaway}[1]{\begin{block}{}#1\end{block}}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\cS}{\mathcal{S}}
+\newcommand{\cA}{\mathcal{A}}
+\newcommand{\vhat}{\hat v}
+\newcommand{\qhat}{\hat q}
+\definecolor{boxblue}{RGB}{225,236,246}
+\definecolor{dblue}{RGB}{0,68,136}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 5: Introduction to Deep Reinforcement Learning}
+\subtitle{Value functions as neural networks, deep Q-learning with a replay
+  buffer and a target network, and where the deep methods sit\\[3pt]
+  \small FYS4425/9425 Reinforcement Learning and AI Agents for the Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Wednesday February 17, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 5}
+\small
+\textbf{Lecture, Wednesday February 17 (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{Why deep reinforcement learning:} what replaces the table,
+        and why this is not supervised learning
+  \item \textbf{A value function as a network:} Monte Carlo targets and
+        semi-gradient TD targets, tested where the exact answer is known
+  \item \textbf{Deep Q-learning (DQN):} Q-learning as a regression problem,
+        the replay capacity and the interval between target updates
+  \item \textbf{What the network believes and what its policy gets:} two
+        different things
+  \item \textbf{Where the deep methods sit:} DQN, actor--critic methods and
+        the PPO of week 3
+\end{itemize}
+\medskip
+\textbf{Computer lab, Friday February 19:} the notebook of the week
+(\texttt{week5.ipynb}) and its exercises, and work on project 1.
+
+\medskip
+\textbf{Material of the week:} these slides, \texttt{week5.ipynb}, and the
+programs \texttt{value\_network.py} and \texttt{dqn.py} (with
+\texttt{oscillator.py} and \texttt{dp\_oscillator.py} from the earlier
+weeks). The programs of this week need PyTorch.
+\end{frame}
+
+%% =====================================================================
+\section{Why deep reinforcement learning}
+
+\begin{frame}{Where we are: one problem, and a ladder of solutions}
+\small
+The damped oscillator with the forces $-2$, $0$, $+2$, mean return on the
+256 test starts:
+\begin{center}
+\begin{tabular}{llrl}
+\toprule
+Week & Controller & return & learned from\\
+\midrule
+1 & uniform random & $-6.224$ & --\\
+1 & feedback written by hand & $-0.689$ & --\\
+3 & policy network, PPO, 120 batches & $-0.557$ & $3840$ episodes\\
+4 & Q-table, $21\times21$ cells & $-0.508$ & $65\,536$ episodes\\
+3 & policy network, PPO, 600 batches & $-0.492$ & $19\,200$ episodes\\
+2 & dynamic programming (grid policy) & $-0.478$ & the model\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item The table learns each entry separately. Here it needed over
+        five million transitions to reach a return of $-0.508$.
+  \item The network of week 3 generalizes between states, but it learned
+        from complete returns and threw every batch away after four passes.
+\end{itemize}
+\takeaway{Today: Q-learning with a network. One-step targets as in week 4,
+generalization as in week 3, and every transition used many times.}
+\end{frame}
+
+\begin{frame}{The old object and the new one}
+\small
+\textbf{A table} is a list of numbers, one for each state or state--action
+pair, $Q:\cS\times\cA\to\mathbb{R}$. With $d$ state variables and $n$ cells
+for each it has $n^d$ entries, and a state which was never visited has an
+entry which was never updated.
+
+\medskip
+\textbf{Deep reinforcement learning} replaces the table by a function with
+parameters:
+\begin{center}
+\begin{tabular}{llll}
+\toprule
+Object & Network & Meaning & Used in\\
+\midrule
+state value & $v_\pi(s)\approx\vhat(s;\bm{w})$ & how good is this state?
+  & the critic of week 3\\
+action value & $q_*(s,a)\approx\qhat(s,a;\bm{w})$ & how good is this
+  action here? & DQN, today\\
+policy & $\pi(a\mid s)\approx\pi_{\bm{\theta}}(a\mid s)$ & what should be
+  done here? & the actor of week 3\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item The number of parameters is chosen by us and does not grow as $n^d$.
+  \item An update at one state can also change predictions elsewhere.
+        Shared weights enable generalization, but fitting new data can
+        spoil earlier estimates.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Where training examples come from}
+\small
+Compare training on a fixed data set with collecting transitions while
+learning to control the oscillator.
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+ & Supervised learning & Reinforcement learning\\
+\midrule
+inputs & a fixed data set & produced by the policy which is being learned\\
+order & often shuffled & consecutive states of one trajectory\\
+targets & given, fixed & computed from rewards, often from the network
+  itself\\
+errors & seen in the test loss & change the data which come next\\
+\bottomrule
+\end{tabular}
+\end{center}
+Three consequences, each of which we will see in an experiment today:
+\begin{enumerate}
+  \item \textbf{Moving targets:} a target $R+\gamma\,\vhat(S';\bm{w})$
+        can change at each step of the optimizer.
+  \item \textbf{Correlated samples:} a minibatch of consecutive transitions
+        covers a small part of the state space.
+  \item \textbf{A loss which is not a score:} a small regression loss says
+        that the network agrees with its own targets, not that the policy
+        is good.
+\end{enumerate}
+\end{frame}
+
+%% =====================================================================
+\section{A value function as a network}
+
+\begin{frame}{The common update pattern}
+\small
+The tabular prediction updates of week 4 had the form
+\[ \text{estimate}\leftarrow\text{estimate}+\alpha\,[\,\text{target}-
+   \text{estimate}\,]. \]
+For a network we write the same thing as a step down the gradient of a
+squared error. With a target $Y_t$ for the state $S_t$,
+\[
+  L(\bm{w})=\tfrac12\bigl[Y_t-\vhat(S_t;\bm{w})\bigr]^2,\qquad
+  \bm{w}\leftarrow\bm{w}+\alpha\,\bigl[Y_t-\vhat(S_t;\bm{w})\bigr]\,
+  \nabla_{\bm{w}}\vhat(S_t;\bm{w}).
+\]
+\begin{itemize}
+  \item \textbf{A table is a special case:} with one parameter per state,
+        $\nabla_{\bm{w}}\vhat(S_t;\bm{w})$ is one for the entry of $S_t$ and
+        zero elsewhere, and we are back at the update of week 4.
+  \item \textbf{The methods differ in the target} $Y_t$, exactly as before:
+\end{itemize}
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Method & target $Y_t$ & known when\\
+\midrule
+Monte Carlo & $G_t$ & the episode has ended\\
+TD(0) & $R_{t+1}+\gamma\,\vhat(S_{t+1};\bm{w})$ & after one step\\
+Q-learning & $R_{t+1}+\gamma\max_{a'}\qhat(S_{t+1},a';\bm{w})$ & after one
+  step\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{frame}
+
+\begin{frame}{Monte Carlo targets: an ordinary regression problem}
+\small
+The value is an expectation, $v_\pi(s)=\E_\pi[G_t\mid S_t=s]$, and the mean
+of a random variable is the number which minimizes the expected squared
+distance to it. Hence
+\[
+  L_{\text{MC}}(\bm{w})=\E_\pi\Bigl[\tfrac12\bigl(G_t-\vhat(S_t;\bm{w})\bigr)^2
+  \Bigr]
+\]
+is minimized by $\vhat=v_\pi$, if the network can represent it.
+\begin{itemize}
+  \item The targets $G_t$ do not depend on $\bm{w}$. This is supervised
+        regression with noisy labels, and stochastic gradient descent on
+        $L_{\text{MC}}$ is \emph{gradient Monte Carlo}.
+  \item The labels are noisy. For the random policy of the oscillator the
+        residual $G_t-v_\pi(S_t)$ has a standard deviation of about $4$ at
+        $t=0$ and $1.9$ at $t=40$.
+  \item The labels arrive late: nothing can be learned before the episode
+        has ended.
+\end{itemize}
+\takeaway{This is the critic of week 3: its loss was
+$\tfrac12(G_t-\vhat(S_t))^2$, added to the loss of the actor.}
+\end{frame}
+
+\begin{frame}{TD targets: what is ``semi'' about the semi-gradient}
+\small
+TD(0) replaces the return by one reward and the network's own estimate,
+\[ Y_t=R_{t+1}+\gamma\,\vhat(S_{t+1};\bm{w}). \]
+The squared TD error $\tfrac12\delta_t^2$, with $\delta_t=Y_t-\vhat(S_t;\bm{w})$,
+depends on $\bm{w}$ in two places. Its full gradient is
+\[
+  \nabla_{\bm{w}}\tfrac12\delta_t^2=-\,\delta_t\,\bigl[\nabla_{\bm{w}}
+  \vhat(S_t;\bm{w})-\gamma\,\nabla_{\bm{w}}\vhat(S_{t+1};\bm{w})\bigr].
+\]
+The \textbf{semi-gradient} update keeps the first term only: the target is
+treated as data,
+\[
+  \bm{w}\leftarrow\bm{w}+\alpha\,\delta_t\,\nabla_{\bm{w}}\vhat(S_t;\bm{w}).
+\]
+\begin{itemize}
+  \item With the same weights on both sides, the full gradient also
+        adjusts the next-state estimate to reduce the sampled TD error.
+  \item In general the TD semi-gradient follows no fixed objective.
+        A frozen target does give a fixed loss for each transition.
+  \item In code, use \texttt{torch.no\_grad()} for the target.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{The two targets in code}
+\small
+From \texttt{value\_network.py}. The network has the input
+$(x/1.5,\;v/1.5,\;1-t/H)$, two hidden layers of 32 tanh units, and one
+output.
+\begin{lstlisting}
+if target == "mc":
+    y = returns[idx]
+else:
+    net = frozen if target == "td-target" else model
+    with torch.no_grad():                    # the target is data:
+        future = net(obs_next[idx])          # no gradient through it
+    y = reward[idx] + torch.where(last[idx], 0.0, future)
+loss = 0.5 * ((y - model(obs[idx]))**2).mean()
+optimizer.zero_grad()
+loss.backward()
+optimizer.step()
+\end{lstlisting}
+\begin{itemize}
+  \item \texttt{last} marks the final step of an episode: $\vhat(S_H)=0$ is
+        known and must not be learned.
+  \item \texttt{frozen} is a copy of the network whose weights $\bm{w}^-$
+        are refreshed only now and then: a \emph{target network}. It makes
+        the target stand still between two copies.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{An experiment with a known answer}
+\centering
+\includegraphics[width=0.98\textwidth]{week5_value.pdf}
+
+\raggedright\small
+The policy is the uniform random policy, whose value we know exactly from
+week 2, $v_\pi(x,v,t)=-(\bm{s}^T\bm{P}_t\bm{s}+c_t)$. Each batch is 32 new
+episodes ($2560$ transitions), used for four passes in minibatches of 256.
+The error is measured on the $256\times80$ states of the test episodes,
+where $v_\pi$ has a mean of $-3.40$ and a standard deviation of $2.83$.
+Thin lines show seeds 0, 1 and 2.
+\end{frame}
+
+\begin{frame}{What the experiment shows}
+\small
+RMS error of the network, mean of three seeds:
+\begin{center}
+\begin{tabular}{lccccc}
+\toprule
+ & \multicolumn{5}{c}{batches of $2560$ transitions}\\
+target & 10 & 25 & 50 & 100 & 300\\
+\midrule
+Monte Carlo, $\alpha=10^{-3}$ & $2.15$ & $1.47$ & $0.80$ & $0.55$ & $0.57$\\
+TD, $\alpha=10^{-3}$ & $2.83$ & $2.30$ & $1.79$ & $1.41$ & $0.85$\\
+TD, copy every batch & $3.79$ & $2.87$ & $1.66$ & $0.97$ & $0.54$\\
+TD, copy every 5 batches & $4.27$ & $4.03$ & $3.64$ & $2.97$ & $0.94$\\
+\midrule
+Monte Carlo, $\alpha=3\times10^{-3}$ & $1.34$ & $0.73$ & $0.65$ & $0.52$ & $0.71$\\
+TD, $\alpha=3\times10^{-3}$ & $2.48$ & $2.67$ & $2.23$ & $2.79$ & $2.36$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item \textbf{Monte Carlo} has the lowest error at batch 10 for both
+        step sizes. Its mean error changes little from batch 100 to 300.
+  \item \textbf{TD with online targets} is sensitive to the step size.
+        Tripling it raises the final error from $0.85$ to $2.36$.
+  \item \textbf{TD with a copy every batch} reaches $0.54$ after 300
+        batches, close to Monte Carlo at the same step size ($0.57$).
+\end{itemize}
+\end{frame}
+
+\begin{insight}[how many copies does a target network need?]
+\question{With a copy every fifth batch the error is still $2.97$ after 100
+batches, when other methods have lower errors. What limits the speed, and
+what does it have to do with the horizon $H=80$?}
+\answer{Suppose we could fit the expected TD target exactly at every
+state. One synchronous Bellman sweep would give the correct values at
+$t=79$ from $v(S_{80})=0$. A second would give the correct values at
+$t=78$. In the worst case, 80 such sweeps suffice to reach $t=0$.
+
+Copying every fifth batch gives 20 intervals of fixed targets over 100
+batches. Each interval approximates a sweep. Finite samples and imperfect
+optimization leave errors, while shared network weights can change
+predictions at many times in one step.}
+\takeaway{Use the horizon to interpret slow propagation. The best copy
+interval depends on the data and the network.}
+\end{insight}
+
+%% =====================================================================
+\section{Deep Q-learning}
+
+\begin{frame}{From the Q-table to a Q-network}
+\small
+Tabular Q-learning (week 4), for a transition $(S_t,A_t,R_{t+1},S_{t+1})$:
+\[
+  Q(S_t,A_t)\leftarrow Q(S_t,A_t)+\alpha\Bigl[R_{t+1}+\gamma\max_{a'}
+  Q(S_{t+1},a')-Q(S_t,A_t)\Bigr].
+\]
+With a network $\qhat(s,a;\bm{w})$ the same update is a semi-gradient step,
+\[
+  \bm{w}\leftarrow\bm{w}+\alpha\Bigl[R_{t+1}+\gamma\max_{a'}
+  \qhat(S_{t+1},a';\bm{w})-\qhat(S_t,A_t;\bm{w})\Bigr]\nabla_{\bm{w}}
+  \qhat(S_t,A_t;\bm{w}).
+\]
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+\begin{itemize}
+  \item For a small set of actions the network takes the state as input and
+        returns the values of \emph{all} actions. One forward pass gives the
+        maximum and the greedy action.
+  \item For the oscillator: three inputs, three outputs, $1283$ parameters.
+        The table with $21\times21$ cells had $1323$ numbers and no entry
+        for the time.
+\end{itemize}
+\end{column}
+\begin{column}{0.42\textwidth}
+\centering
+\begin{tikzpicture}[>=Stealth,font=\scriptsize,
+  box/.style={draw,rounded corners=2pt,minimum height=7mm,align=center}]
+  \node[box,fill=boxblue,minimum width=12mm] (s) at (0,0) {state\\ $(x,v,t)$};
+  \node[box,minimum width=14mm,minimum height=16mm] (n) at (1.9,0) {network\\ $\bm{w}$};
+  \node[anchor=west] (q1) at (3.3,0.6) {$\qhat(s,-2;\bm{w})$};
+  \node[anchor=west] (q2) at (3.3,0.0) {$\qhat(s,\;0;\bm{w})$};
+  \node[anchor=west] (q3) at (3.3,-0.6) {$\qhat(s,+2;\bm{w})$};
+  \draw[->] (s) -- (n);
+  \foreach \q in {q1,q2,q3} \draw[->] (n.east) -- (\q.west);
+\end{tikzpicture}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Two challenges in fitting Q-values}
+\small
+For a minibatch $\mathcal{B}$ of transitions, deep Q-learning minimizes
+\[
+  L(\bm{w})=\frac{1}{|\mathcal{B}|}\sum_{j\in\mathcal{B}}\tfrac12\bigl[y_j-
+  \qhat(S_j,A_j;\bm{w})\bigr]^2,\qquad
+  y_j=\begin{cases}R_j & \text{if the state is terminal,}\\
+  R_j+\gamma\max_{a'}\qhat(S'_j,a';\bm{w}^-) & \text{otherwise,}\end{cases}
+\]
+with the targets $y_j$ treated as data. Applied directly to the transitions
+as they come, with $\bm{w}^-=\bm{w}$, this is unreliable, for two reasons.
+\begin{description}
+  \item[Correlated samples.] Successive states of one oscillator can be
+    very similar. Fitting only recent transitions may spoil estimates
+    elsewhere, changing the policy and thus the next data.
+  \item[Moving targets.] A step which changes $\qhat(S_j,A_j)$ can also
+    change the prediction at $S'_j$ through the shared weights.
+    The regression target then moves with the estimate.
+\end{description}
+The deep Q-network (DQN) of Mnih et al.\ (2015) adds one device for each.
+\end{frame}
+
+\begin{frame}{The two devices of DQN}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{The replay buffer.} We store recent transitions in a memory
+$\mathcal{D}$ and draw uniformly with replacement.
+\begin{itemize}
+  \item Mixing episodes can reduce temporal correlations.
+  \item A transition may occur several times or never be drawn.
+  \item Q-learning is off-policy. We can learn from actions taken by
+        earlier policies in the same environment.
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{The target network.} The weights $\bm{w}^-$ in the target are a
+copy of $\bm{w}$, refreshed every $C$ gradient steps.
+\begin{itemize}
+  \item Each stored transition has a fixed DQN target between copies.
+  \item A long interval can delay the use of improved estimates.
+\end{itemize}
+\end{column}
+\end{columns}
+\smallskip
+\centering
+\begin{tikzpicture}[>=Stealth,font=\scriptsize,
+  box/.style={draw,rounded corners=2pt,minimum height=7mm,minimum width=20mm,align=center}]
+  \node[box] (env) at (0,0) {environment};
+  \node[box,fill=boxblue] (buf) at (3.3,0) {replay buffer $\mathcal{D}$};
+  \node[box] (loss) at (6.5,0) {loss $\tfrac12(y-\qhat)^2$};
+  \node[box] (net) at (10.6,0.5) {network $\bm{w}$};
+  \node[box,fill=boxblue] (tgt) at (10.6,-0.5) {target network $\bm{w}^-$};
+  \draw[->] (env) -- node[above]{$(S,A,R,S')$} (buf);
+  \draw[->] (buf) -- node[above]{minibatch} (loss);
+  \draw[->] (loss.east) -- node[above=2pt,pos=0.45]{gradient} (net.west);
+  \draw[->] (tgt.west) -- node[below=2pt,pos=0.55]{targets $y$} (loss.east);
+  \draw[->] (net.east) to[out=-30,in=30] node[right]{copy} (tgt.east);
+  \draw[->] (net.north) to[out=165,in=15] node[above]{$\varepsilon$-greedy actions} (env.north);
+\end{tikzpicture}
+\end{frame}
+
+\begin{frame}[fragile]{One gradient step of DQN}
+\small
+From \texttt{dqn.py}; \texttt{frozen} is the target network.
+\begin{lstlisting}
+def dqn_update(model, frozen, optimizer, batch, double=False):
+    obs, action, reward, obs_next, done = batch
+    with torch.no_grad():                          # the target is treated as data
+        if double:
+            best = model(obs_next).argmax(dim=1, keepdim=True)
+            future = frozen(obs_next).gather(1, best).squeeze(1)
+        else:
+            future = frozen(obs_next).max(dim=1).values
+        y = reward + torch.where(done, 0.0, future)
+    q_all = model(obs)
+    q = q_all.gather(1, action[:, None]).squeeze(1)     # q_hat(S, A; w)
+    loss = 0.5 * ((y - q)**2).mean()
+    optimizer.zero_grad()
+    loss.backward()
+    nn.utils.clip_grad_norm_(model.parameters(), 10.0)
+    optimizer.step()
+\end{lstlisting}
+Here $\gamma=1$. Each step of 32 oscillators adds 32 transitions to a
+buffer of $100\,000$. Once it holds 256, we sample 256 per step and update
+once. We copy every 80 updates. Exploration $\varepsilon$ decreases
+linearly from $0.5$ to $0.02$ over the run.
+\end{frame}
+
+\begin{frame}{A target we can check by hand}
+\small
+Take a reward of $-0.1$ and $\gamma=1$. At the next state the two networks
+rank the forces differently.
+\begin{center}
+\begin{tabular}{lrrr}
+\toprule
+Force & $-2$ & $0$ & $+2$\\
+\midrule
+Online $\qhat(S',a;\bm{w})$ & $-0.4$ & $\color{dblue}{-0.1}$ & $-0.3$\\
+Frozen $\qhat(S',a;\bm{w}^-)$ & $\color{dblue}{-0.2}$ & $-0.5$ & $-0.4$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item \textbf{DQN} takes the frozen maximum. The target is $-0.1-0.2=-0.3$.
+  \item \textbf{Double DQN} selects force zero online and evaluates that
+        force with the frozen network. The target is $-0.1-0.5=-0.6$.
+  \item \textbf{At $t=79$} the next state is terminal. Both targets equal
+        $-0.1$. The horizon is part of this task.
+\end{itemize}
+\takeaway{An external interruption of a continuing task is different.
+Bootstrap from the final observation before reset in that case.}
+\end{frame}
+
+\begin{frame}{DQN for the oscillator}
+\centering
+\includegraphics[width=0.98\textwidth]{week5_dqn.pdf}
+
+\raggedright\small
+The mean cost $-G_0$ of the greedy policy on the 128 validation starts
+during training. We use 120 batches of 32 episodes, $307\,200$ transitions, the
+budget of the first PPO run of week 3. (a) Three seeds and their mean, with
+the controllers of weeks 1 and 2 as horizontal lines. (b) Means of three
+seeds for each replay capacity and target update interval.
+The figures use the archived Chapter 21 runs. Fresh runs can vary across
+PyTorch builds.
+\end{frame}
+
+\begin{frame}{What the two devices are worth}
+\small
+Mean return of the greedy policy on the 256 test starts after $307\,200$
+transitions. The grid policy gets $-0.478$.
+\begin{center}
+\begin{tabular}{lcll}
+\toprule
+ & mean & three seeds & worst late validation\\
+\midrule
+DQN & $-0.498$ & $-0.498$, $-0.499$, $-0.496$ & $-0.58$\\
+online target & $-0.541$ & $-0.531$, $-0.531$, $-0.561$ & $-1.31$\\
+short replay & $-0.826$ & $-1.056$, $-0.673$, $-0.749$ & $-1.37$\\
+online + short & $-1.619$ & $-1.800$, $-2.327$, $-0.729$ & $-3.59$\\
+\bottomrule
+\end{tabular}
+\end{center}
+Seeds 7, 19 and 42 are shown in order. The last column gives the worst validation return
+from batch 60 through batch 120.
+\begin{itemize}
+  \item \textbf{DQN} costs about $4\%$ more than the grid policy.
+        Greedy PPO returned $-0.545$ on the same data budget.
+  \item \textbf{Online target} copies the network after every update.
+  \item \textbf{Short replay} samples with replacement from only the last
+        256 transitions, eight steps of 32 oscillators. Two seeds score
+        below hand-coded feedback ($-0.689$), and all three do when we
+        also use online targets.
+\end{itemize}
+\end{frame}
+
+\begin{insight}[why may DQN reuse old data, when PPO may not?]
+\question{DQN draws its minibatches from the last $100\,000$ transitions,
+collected by many earlier policies. In week 3 we were careful to use a batch
+only for a few passes, with a clipped objective, and then to collect new
+episodes. Why the difference?}
+\answer{The policy gradient averages over trajectories of the current
+policy. For a fixed state, the action-probability ratio can reweight
+actions from the old policy if their support is adequate. It leaves
+the distribution of states unchanged. PPO clips its surrogate objective
+and reuses each batch for a few passes.
+
+In Q-learning the conditional law of $(R,S')$ given $(S,A)$ is the same
+under different behavior policies in a stationary Markov environment.
+The maximum in the target uses the estimated action values at $S'$.}
+\takeaway{Replay still determines which state--action pairs the network
+fits most closely. Poor coverage can leave large errors.}
+\end{insight}
+
+%% =====================================================================
+\section{Belief and result}
+
+\begin{frame}{What the network believes, and what its policy gets}
+\centering
+\includegraphics[width=0.98\textwidth]{week5_belief.pdf}
+
+\raggedright\small
+(a) Three runs of 600 batches. Blue: the return of the greedy policy on the
+validation starts. Red: the network's own estimate of that return, the mean
+of $\max_a\qhat(S_0,a;\bm{w})$ over the same starts. (b) The greedy force at
+$t=0$ after 600 batches (seed 7). The black lines show where the grid
+policy of week 2 changes force.
+\end{frame}
+
+\begin{frame}{Good decisions can coexist with poor value estimates}
+\small
+\begin{itemize}
+  \item In the 120-batch runs the mean prediction on the test starts
+        is $-0.390$. The greedy policy achieves $-0.498$.
+  \item Between $12\%$ and $28\%$ of starts per seed have positive
+        predictions, although every reward is nonpositive.
+  \item In the 600-batch runs the means are closer on both the test starts
+        ($-0.504$ predicted, $-0.514$ achieved) and the validation starts
+        ($-0.546$ and $-0.552$). Individual errors may still cancel.
+\end{itemize}
+\medskip
+The greedy action depends only on the \emph{order} of the three values.
+Adding the same error to all three predictions at one state leaves the
+chosen force unchanged.
+
+\medskip
+\takeaway{The outputs of a Q-network are not measurements of the return.
+The return of a policy is measured by running the policy.}
+\end{frame}
+
+\begin{insight}[finding wrong values without the exact solution]
+\question{A policy derived by dynamic programming on a grid achieves
+$-0.478$ on the test starts. Does this rule out a predicted return of
+$-0.390$? How could we check the prediction?}
+\answer{\textbf{Check the direction of the bound.} A feasible policy gives
+a lower bound on the best return. Allowing any real force gives an upper
+bound through the linear-quadratic regulator of week 2. On these same
+starts it yields $-0.39556$. Even with this freedom $-0.390$ is too high.
+
+\textbf{Check the simulator.} With $n$ steps remaining and rewards in
+$[r_{\min},r_{\max}]$, multiply each endpoint by $\sum_{k=0}^{n-1}\gamma^k$
+to bound the return. Here the upper endpoint is zero.}
+\takeaway{Run the greedy policy from the same starts. Compare its realized
+return with the prediction using \texttt{evaluate\_q}.}
+\end{insight}
+
+\begin{frame}{How much error can a greedy decision tolerate?}
+\small
+At $t=0$ the interpolated grid values on the test starts give
+\[
+ \operatorname{mean}|\max_a q_{\rm grid}|=0.487,\qquad
+ \operatorname{mean}\Delta=0.0563,\qquad \operatorname{median}\Delta=0.0357,
+\]
+where $\Delta$ is the difference between the best and second-best values.
+The grid uses interpolation. Rolling out its policy in the simulator
+gives a mean cost of $0.478$.
+
+\medskip
+Suppose the three reference values are $(-0.48,-0.54,-0.61)$.
+The gap is $0.06$. If every absolute error is below $0.03$, the best force
+remains best even if its estimate falls and its closest rival rises.
+\takeaway{In general, a uniform error below $\Delta/2$ preserves a unique
+greedy action. When the gap is tiny, a small error can reverse the ranking.}
+\end{frame}
+
+\begin{frame}{Why taking a maximum can introduce bias}
+\small
+For noisy estimates $X_a$ of the action values at a given state,
+\[
+ \E[\max_a X_a]\ \geq\ \max_a\E[X_a].
+\]
+If each estimate is unbiased, the right-hand side is the best true
+value. Selecting the largest estimate can favor a positive error.
+\begin{itemize}
+  \item Double DQN selects the action online and evaluates it with the
+        frozen network. Their errors can still be correlated.
+  \item After 120 batches, Double DQN predicts $-0.364$ and achieves
+        $-0.503$. DQN predicts $-0.390$ and achieves $-0.498$.
+\end{itemize}
+\takeaway{These differences compare predictions with policy returns.
+They cannot isolate the effect of maximizing noisy estimates.}
+\end{frame}
+
+\begin{frame}{Training budgets and exploration schedules}
+\small
+Mean return on the 256 test starts (three seeds):
+\begin{center}
+\begin{tabular}{lccl}
+\toprule
+ & $307\,200$ transitions & $1\,536\,000$ transitions & learns from\\
+\midrule
+PPO, sampled actions (week 3) & $-0.557$ & $-0.492$ & new episodes\\
+PPO, greedy actions & $-0.545$ & $-0.490$ & \\
+DQN, greedy actions & $-0.498$ & $-0.514$ & a buffer\\
+\midrule
+Q-table, $21\times21$ (week 4) & \multicolumn{2}{c}{$-0.508$ after
+  $5\,242\,880$ transitions} & \\
+grid DP (week 2) & \multicolumn{2}{c}{$-0.478$} & the model\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item Greedy DQN leads greedy PPO at the smaller budget.
+        PPO leads at the larger budget in these runs.
+  \item The columns are separate DQN runs. At batch 120, $\varepsilon$
+        is $0.02$ in the short run and $0.405$ in the long run.
+  \item To hold the schedule fixed, compare checkpoints within the
+        600-batch runs. Mean validation return is $-0.539$ at batch 120
+        and $-0.552$ at batch 600.
+\end{itemize}
+\end{frame}
+
+%% =====================================================================
+\section{Where the deep methods sit}
+
+\begin{frame}{DQN: strengths and limits}
+\small
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\textbf{Strengths}
+\begin{itemize}
+  \item Works with large and continuous state spaces.
+  \item Learns from single transitions: no need to wait for the end of an
+        episode.
+  \item Off-policy: old data, data from other controllers and from
+        experiments can be reused.
+  \item Efficient with data.
+\end{itemize}
+\end{column}
+\begin{column}{0.5\textwidth}
+\textbf{Limits}
+\begin{itemize}
+  \item Needs the maximum over actions: natural for a few discrete actions,
+        awkward for continuous ones.
+  \item The policy is deterministic; exploration has to be added by hand.
+  \item No guarantee of convergence. Sensitive to the buffer, the copies and
+        the step size.
+  \item Small action gaps can make greedy choices sensitive to errors.
+\end{itemize}
+\end{column}
+\end{columns}
+\medskip
+For a continuous force, a continuous pulse amplitude or a torque we want to
+represent the policy itself. That was week 3. What today adds to week 3 is a
+better use of the value network next to the policy.
+\end{frame}
+
+\begin{frame}{Actor--critic methods in general form}
+\small
+\begin{columns}[T]
+\begin{column}{0.54\textwidth}
+Two networks (or one with two outputs):
+\begin{itemize}
+  \item the \textbf{actor} $\pi_{\bm{\theta}}(a\mid s)$ chooses the action;
+  \item the \textbf{critic} $\vhat(s;\bm{w})$ says how good the state is.
+\end{itemize}
+The critic turns one transition into a learning signal, the TD error
+\[ \delta_t=R_{t+1}+\gamma\,\vhat(S_{t+1};\bm{w})-\vhat(S_t;\bm{w}), \]
+with terminal value zero. For an exact critic,
+$\E[\delta_t\mid S_t,A_t]=A_\pi(S_t,A_t)$.
+For $\gamma=1$ the updates are
+\begin{align*}
+  \bm{w}&\leftarrow\bm{w}+\alpha_w\,\delta_t\,\nabla_{\bm{w}}\vhat(S_t;\bm{w}),\\
+  \bm{\theta}&\leftarrow\bm{\theta}+\alpha_\theta\,\delta_t\,
+  \nabla_{\bm{\theta}}\log\pi_{\bm{\theta}}(A_t\mid S_t).
+\end{align*}
+\end{column}
+\begin{column}{0.44\textwidth}
+\centering
+\begin{tikzpicture}[>=Stealth,font=\scriptsize,
+  box/.style={draw,rounded corners=2pt,minimum height=8mm,minimum width=24mm,align=center}]
+  \node[box,fill=boxblue] (actor) at (0,1.5) {actor $\pi_{\bm{\theta}}$};
+  \node[box] (env) at (0,0) {environment};
+  \node[box,fill=boxblue] (critic) at (0,-1.5) {critic $\vhat(\cdot;\bm{w})$};
+  \draw[->] (actor) -- node[right]{$A_t$} (env);
+  \draw[->] (env) -- node[right]{$R_{t+1},\,S_{t+1}$} (critic);
+  \draw[->] (critic.west) to[out=180,in=180] node[left]{$\delta_t$} (actor.west);
+  \draw[->] (env.east) to[out=0,in=0] node[right]{$S_{t+1}$} (actor.east);
+\end{tikzpicture}
+\end{column}
+\end{columns}
+\medskip
+\begin{itemize}
+  \item The first line is the semi-gradient TD(0) of today, the second the
+        policy gradient of week 3 with $\delta_t$ in place of $G_t-\vhat(S_t)$.
+  \item The PPO of week 3 is an actor--critic method with the complete
+        return in the advantage ($\lambda=1$). Week 4 showed what happens for
+        $\lambda<1$ on the oscillator. Week 6 returns to this choice.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Where the algorithms sit}
+\small
+\begin{center}
+\begin{tabular}{lllll}
+\toprule
+Method & network learns & data & actions & target or weight\\
+\midrule
+DQN & $\qhat(s,a;\bm{w})$ & off-policy, replay & discrete &
+  $R+\gamma\max_{a'}\qhat(S',a';\bm{w}^-)$\\
+REINFORCE & $\pi_{\bm{\theta}}$ & on-policy & any & $G_t$\\
+actor--critic & $\pi_{\bm{\theta}}$, $\vhat$ & on-policy & any &
+  $\delta_t$ or $\hat A_t^{(\lambda)}$\\
+PPO & $\pi_{\bm{\theta}}$, $\vhat$ & on-policy, a few passes & any &
+  clipped ratio $\times$ advantage\\
+\bottomrule
+\end{tabular}
+\end{center}
+A first choice by the properties of the problem:
+\begin{itemize}
+  \item \textbf{A few discrete actions, expensive data:} DQN and its
+        variants.
+  \item \textbf{Continuous actions, or a stochastic policy is wanted:}
+        actor--critic methods, with PPO as the robust default.
+  \item \textbf{Cheap and fast simulator:} on-policy methods; their waste of
+        data does not matter and their stability does.
+  \item \textbf{A terminal reward only} (a fidelity at the end of a pulse
+        sequence): complete returns or $\lambda$ close to one, as for the
+        qubit of week 4.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The three pathways: why a table is not enough there}
+\small
+\begin{center}
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.2\textwidth}p{0.36\textwidth}p{0.34\textwidth}}
+\toprule
+Pathway & why a table fails & natural network\\
+\midrule
+Quantum technologies & the state is a wave function, a density matrix or a
+  record of measurements; amplitudes are continuous &
+  a policy from the observation and the time to a pulse amplitude\\
+Molecular dynamics & configurations have $3N$ coordinates; relevant
+  transitions are rare &
+  a policy or a value on a few collective variables\\
+Control and autonomous systems & continuous sensor readings and continuous
+  torques & an actor for the torque, a critic for the state\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item In each case the physics stays what it is: the Schr\"odinger
+        equation, the force field and the integrator are the environment.
+        Reinforcement learning enters with the decision.
+  \item Next week: the qubit of week 4 with a network in place of the table,
+        and state preparation as a control problem.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{A checklist for experiments with deep reinforcement learning}
+\small
+\begin{enumerate}
+  \item \textbf{References first.} Run the trivial controllers (no action,
+        random actions, a rule written by hand) before any network. If an
+        exact solution of a small version exists, compute it.
+  \item \textbf{Measure the policy, not the loss.} The return of the greedy
+        policy on fixed starts which are not used in training.
+  \item \textbf{Several seeds.} Report all of them, as on the slides of
+        today. Short replay gave $-0.673$ with one seed
+        and $-1.056$ with another.
+  \item \textbf{Look at the curve, not only the end.} A method which is good
+        on average and fails now and then looks fine in a table of final
+        results.
+  \item \textbf{Check the scale of the values} against bounds from the
+        rewards.
+  \item \textbf{Change one thing at a time.} The table of the four variants
+        of DQN is such an experiment.
+\end{enumerate}
+\end{frame}
+
+%% =====================================================================
+\section{Summary}
+
+\begin{frame}{Summary of week 5}
+\small
+\begin{itemize}
+  \item \textbf{Deep reinforcement learning has the old goal and the old
+        updates.} The table is replaced by a network, and the update of an
+        entry by a gradient step.
+  \item \textbf{Monte Carlo targets} give an ordinary regression problem
+        with noisy labels. \textbf{TD targets} depend on the network itself;
+        the semi-gradient treats them as data and is not the gradient of a
+        fixed loss.
+  \item \textbf{A target network} holds each TD target fixed between
+        copies. Longer intervals can slow the propagation of information.
+  \item \textbf{DQN} reached $-0.498$ after $307\,200$ transitions.
+        Shortening replay from $100\,000$ to 256 transitions lowered
+        the mean return to $-0.826$.
+  \item \textbf{Evaluate the greedy policy.} Optimistic predictions can
+        persist even when a network ranks the actions well.
+  \item \textbf{Compare budgets carefully.} DQN and PPO both fell short
+        of the grid policy ($-0.478$). Exploration also varied with budget.
+  \item \textbf{Actor--critic methods} use the value network of today inside
+        the policy gradient of week 3.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Computer lab Friday February 19, and next week}
+\small
+\textbf{In the lab} (\texttt{week5.ipynb}):
+\begin{itemize}
+  \item Exercise 1: write the full gradient of $\tfrac12\delta_t^2$ into
+        \texttt{train\_value} (remove \texttt{torch.no\_grad} for the
+        target). Compare with the semi-gradient on the random policy.
+  \item Exercise 2: the target network of \texttt{train\_value} with a copy
+        every 2, 5 and 10 batches. Compare the error for $t<20$ and
+        $t\geq60$ with the prediction of Pause and think 1.
+  \item Exercise 3: DQN with buffers of $2560$, $10\,000$ and $100\,000$
+        transitions, and with a copy every 10, 80 and 640 steps. Three seeds
+        each.
+  \item Exercise 4: halve the time step of the oscillator (and double the
+        horizon). What happens to the estimated action gap and to DQN?
+  \item Exercise 5: replace the hard copy by a soft update,
+        $\bm{w}^-\leftarrow(1-\tau)\bm{w}^-+\tau\bm{w}$ after every step.
+        Which $\tau$ matches the mean weight age of copying every 80 steps?
+\end{itemize}
+\textbf{Reading:} Sutton and Barto, chapters 9 and 10 (and section 16.5 for
+DQN); Lecture 4 of the lecture slides; Mnih et al., Nature \textbf{518}, 529
+(2015); van Hasselt et al., arXiv:1509.06461, for Double DQN.
+
+\medskip
+\textbf{Next week:} function approximation seen systematically. Linear
+methods and what can be proved for them, when bootstrapping diverges,
+policies for continuous actions, and quantum state preparation.
+\end{frame}
+
+\end{document}

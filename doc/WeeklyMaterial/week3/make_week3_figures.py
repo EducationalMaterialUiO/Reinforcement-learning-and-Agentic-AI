@@ -42,7 +42,7 @@ def references(bank, grid, V):
     gains, P0 = lqr()
     return {"no force": evaluate(zero_policy, bank)["mean_return"],
             "feedback": evaluate(feedback_policy, bank)["mean_return"],
-            "optimum": evaluate(greedy_policy(grid, V), bank)["mean_return"],
+            "grid DP": evaluate(greedy_policy(grid, V), bank)["mean_return"],
             "LQR bound": -np.einsum("ni,ij,nj->n", bank, P0, bank).mean()}
 
 
@@ -92,7 +92,7 @@ def validation_curve(history):
 
 
 def figure_methods(runs, grid, V, save=None):
-    """Three ways to use the same batches: validation cost during training."""
+    """Three methods with the same episode budget: validation cost during training."""
     ref = references(initial_bank(128, VALIDATION_BANK_SEED), grid, V)
     fig, ax = plt.subplots(figsize=(6.6, 3.3))
     for name, color in (("REINFORCE", GREY), ("with baseline", YELLOW), ("PPO", BLUE)):
@@ -102,7 +102,7 @@ def figure_methods(runs, grid, V, save=None):
             ax.plot(n / 1000, cost, color=color, lw=0.6, alpha=0.6)
             curves.append(cost)
         ax.plot(n / 1000, np.mean(curves, axis=0), color=color, lw=2, label=name)
-    for name, ls in (("no force", ":"), ("feedback", "--"), ("optimum", "-")):
+    for name, ls in (("no force", ":"), ("feedback", "--"), ("grid DP", "-")):
         ax.axhline(-ref[name], color="k", lw=0.8, ls=ls)
         ax.text(309, -ref[name] * 1.04, name, fontsize=7, ha="right")
     ax.set_yscale("log")
@@ -145,7 +145,7 @@ def figure_learning(runs, grid, V, save=None):
         ax.plot(n / 1000, cost, color=color, lw=1)
     ax.axvline(120 * 2.56, color=GREY, lw=0.8, ls=":")
     ax.text(120 * 2.56 + 15, 3.0, "120 batches", fontsize=7, color=GREY)
-    for name, ls in (("no force", ":"), ("feedback", "--"), ("optimum", "-"),
+    for name, ls in (("no force", ":"), ("feedback", "--"), ("grid DP", "-"),
                      ("LQR bound", "-.")):
         ax.axhline(-ref[name], color="k", lw=0.8, ls=ls)
         ax.text(1530, -ref[name] * 1.03, name, fontsize=7, ha="right")
@@ -160,7 +160,7 @@ def figure_learning(runs, grid, V, save=None):
 
 
 def figure_trajectory(model_short, model_long, grid, V, save=None):
-    """One episode from (1.2, 0.6): two networks against the optimum."""
+    """One episode from (1.2, 0.6): two networks against the grid policy."""
     time = DT * np.arange(HORIZON + 1)
     start = np.array([[1.2, 0.6]])
     optimal = rollout(greedy_policy(grid, V), 1.2, 0.6)
@@ -194,7 +194,7 @@ def policy_on_grid(model, t, axis):
 
 
 def figure_policy_maps(model_short, model_long, grid, V, t=0, save=None):
-    """What the networks would do in every state, against the optimal policy."""
+    """What the networks would do in every state, against the grid policy."""
     axis = np.linspace(-2.5, 2.5, 251)
     cmap = matplotlib.colors.ListedColormap([RED, "#f0f0f0", BLUE])
     fig, axes = plt.subplots(1, 4, figsize=(12.0, 3.0))
@@ -206,7 +206,7 @@ def figure_policy_maps(model_short, model_long, grid, V, t=0, save=None):
         ax.set_title(f"{title}: most likely force", fontsize=9)
     best = action_values(grid, V[t + 1], X, Y).argmax(axis=-1)
     axes[2].pcolormesh(X, Y, best, cmap=cmap, vmin=0, vmax=2, shading="auto", rasterized=True)
-    axes[2].set_title("dynamic programming: optimal force", fontsize=9)
+    axes[2].set_title("grid DP: selected force", fontsize=9)
     im = axes[3].pcolormesh(X, Y, probs.max(-1), cmap="viridis", vmin=1 / 3, vmax=1,
                             shading="auto", rasterized=True)
     axes[3].set_title("PPO, 600 batches: largest probability", fontsize=9)

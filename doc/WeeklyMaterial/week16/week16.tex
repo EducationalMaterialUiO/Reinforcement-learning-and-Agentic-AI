@@ -1,0 +1,889 @@
+%% FYS4425/9425, spring 2027.  Week 16, Wednesday May 12, 2027.
+%% Responsible agents and the agentic future, and the summary of the
+%% course: agency as an amplifier, risk of trajectories and of scale, how
+%% agents fail, scientific integrity, attacks on the agent of week 14 and
+%% the layers which stop them, engineering controls, four kinds of
+%% statements about the future and a forecast with a known truth,
+%% conditional futures; then the course in sixteen results, the lessons
+%% which recurred, the learning outcomes, and project 2.
+%% Sources (all in doc/BookML/FYS4425 of the MachineLearning repository):
+%%   LectureSlides/Lecture 14 - Responsible use of AI tools.pdf
+%%   WeeklySlides/week1 to week15 (the results quoted in the summary)
+%% There is no notebook of the first version of the course for Lecture 14.
+%% The figures week16_*.pdf are written by make_week16_figures.py; the same
+%% code is in week16.ipynb.  Every number of the two examples is printed by
+%% threats.py, forecast.py or make_week16_figures.py; the numbers of the
+%% summary are those of the weeks in which they were obtained.
+%% Build:  pdflatex week16.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\graphicspath{{./}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+\newcommand{\takeaway}[1]{\begin{block}{}#1\end{block}}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\cS}{\mathcal{S}}
+\newcommand{\cA}{\mathcal{A}}
+\newcommand{\vhat}{\hat v}
+\newcommand{\qhat}{\hat q}
+\definecolor{boxblue}{RGB}{225,236,246}
+\definecolor{dblue}{RGB}{0,68,136}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 16: Responsible Agents and the Agentic Future, and Summary of the Course}
+\subtitle{Safety as a property of the system, claims about the future,
+  and sixteen weeks in review\\[3pt]
+  \small FYS4425/9425 Reinforcement Learning and AI Agents for the Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Wednesday May 12, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 16}
+\small
+\textbf{Lecture, Wednesday May 12 (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{Responsible agents:} agency as an amplifier, the risk of a
+        trajectory and of scale, how agents fail, scientific integrity
+  \item \textbf{Attacks on our own agent,} and the layers of control which
+        stop them
+  \item \textbf{The agentic future:} what is measured, what is extrapolated,
+        what is assumed, and three conditional futures
+  \item \textbf{Summary of the course:} sixteen weeks in sixteen results,
+        the lessons which recurred, and what you should now be able to do
+\end{itemize}
+\medskip
+\textbf{Computer lab, Friday May 14:} work on project 2. The notebook of
+the week (\texttt{week16.ipynb}) and its exercises are there for those who
+want them.
+
+\medskip
+\textbf{Material of the week:} these slides, \texttt{week16.ipynb}, and the
+programs \texttt{threats.py} and \texttt{forecast.py} (NumPy only), with
+\texttt{harness.py} of week 14. As before, no program calls a language
+model.
+\end{frame}
+
+%% =====================================================================
+\section{Responsible agents}
+
+\begin{frame}{Agency is an amplifier}
+\small
+A language model generates continuations. An agent turns a continuation
+into consequences: it queries a database, changes code, schedules an
+experiment, writes to somebody, or delegates to other agents.
+\[ \text{impact}\ \propto\
+\underbrace{\text{capability}}_{\text{what can be inferred}}\times
+\underbrace{\text{access}}_{\text{what can be reached}}\times
+\underbrace{\text{autonomy}}_{\text{what can be decided}}\times
+\underbrace{\text{persistence}}_{\text{how long}}\times
+\underbrace{\text{scale}}_{\text{how often}} \]
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Two questions which must be kept apart}
+\begin{itemize}
+  \item \emph{The model:} does it produce unsafe, deceptive, biased or
+        unreliable outputs?
+  \item \emph{The system:} can those outputs obtain authority, persist,
+        escape detection, or cause effects which cannot be undone?
+\end{itemize}
+A capable model in a read-only sandbox may be safer than a weaker one with
+broad credentials and no monitoring.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{The promise and the danger have the same source.} Agents can search
+larger spaces of hypotheses, operate instruments, and keep a detailed
+record. They can also act on false beliefs, follow hostile instructions,
+repeat a flawed method at scale, and optimize a proxy in place of the
+scientific objective (weeks 11 and 15).
+\end{column}
+\end{columns}
+\takeaway{Safety is a property of the system, not a trait of the model.
+The factors which make an agent valuable are the ones which magnify its
+errors.}
+\end{frame}
+
+\begin{frame}{The risk of a trajectory, and of scale}
+\small
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\textbf{Additive loss.} For a trajectory
+$\tau=(s_0,a_0,o_1,\dots,s_T)$ and hazards $h_i$ with severities $S_i$,
+\[ \E[L\mid\tau]=\sum_i P(h_i\mid\tau)\,S_i . \]
+The same action is harmless in one state and dangerous in another, and
+steps which are each correct do not make a plan safe.
+
+\medskip
+\textbf{Independent runs.} If the failure probability is $p$ per run,
+$P(\text{at least one in }N)=1-(1-p)^N$. Rounded percentages:
+\begin{center}\scriptsize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+$p$ per run & $N=10$ & $N=10^3$ & $N=10^6$\\
+\midrule
+$10^{-2}$ & $9.6\%$ & $100\%$ & $100\%$\\
+$10^{-4}$ & $0.1\%$ & $9.5\%$ & $100\%$\\
+$10^{-6}$ & $0.001\%$ & $0.1\%$ & $63.2\%$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{column}
+\begin{column}{0.5\textwidth}
+If all runs fail together, the probability of any failure is just $p$,
+but a single event affects the entire batch.
+
+\medskip
+\textbf{Three dimensions to review separately}
+\begin{center}\scriptsize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llll@{}}
+\toprule
+ & low & moderate & high\\
+\midrule
+autonomy & one step & bounded replanning & delegation\\
+authority & read only & write to staging & physical\\
+reversibility & rollback & costly recovery & irreversible\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{The rule:} as authority and irreversibility grow, autonomy may grow
+only after stronger evaluation, narrower permissions and more independent
+oversight.
+
+\medskip
+\textbf{Accountability} is distributed and must not dissolve: who may grant
+access, who validates claims, who gets the alerts, who can stop the system.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{How agents fail}
+\small
+\begin{center}\scriptsize
+\begin{tabular}{@{}lll@{}}
+\toprule
+failure & mechanism & control\\
+\midrule
+a claim becomes an action & a valid call is taken for a correct one & verify premises and outcomes\\
+prompt injection & untrusted text competes with instructions & isolate content, restrict tools\\
+the confused deputy & real authority, used for the wrong principal & credentials bound to a purpose\\
+poisoned tools, data, memory & the agent is as sound as its sources & provenance, allowlists, expiry\\
+drift over a long horizon & $d_{t+1}\le\alpha\,d_t+\varepsilon_t$ with weak correction & restate the contract, checkpoints\\
+failure of coordination & lost messages, duplicated work & a ledger, typed messages (week 14)\\
+monoculture & $N_{\text{eff}}\approx N/\big(1+(N-1)\rho\big)$ analyses & diverse models and methods (week 12)\\
+privacy and linkage & joins across sources reveal what no record did & purpose limits, expiry, narrow logs\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Drift.} For $0\le\alpha<1$ and $0\le\varepsilon_t\le\varepsilon$,
+$d_t\le\alpha^t d_0+\varepsilon(1-\alpha^t)/(1-\alpha)$.
+For $\alpha\ge1$ this inequality permits growth but does not require it.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{Dual use.} The components which reproduce a vulnerability in a
+sandbox, or plan a synthesis, serve attack as well as defense. Assistance
+with information and operation from end to end are different risks:
+authority over tools, equipment and procurement is what is gated.
+\end{column}
+\end{columns}
+\takeaway{An agent can fail while each of its responses looks plausible.
+Every row is a failure of the system around the model.}
+\end{frame}
+
+\begin{frame}{Scientific integrity}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{A paper which looks complete can be invalid.} An automated workflow
+can produce hypotheses, experiments, statistics, figures and prose without
+establishing that one central claim is sound. The risks: invented
+citations, a search over many analyses which is not reported, leaked data,
+and only the successful trajectories shown.
+
+\medskip
+\textbf{Novelty is a problem of retrieval and attribution.} In a study
+which Lecture 14 quotes (Gupta and Pruthi, 2025), experts judged $24\%$ of
+50 research documents written by agents to be paraphrased or substantially
+borrowed from earlier work. Fluent reformulation passes ordinary
+impressions of novelty.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{An illusion of understanding} (Messeri and Crockett, 2024)
+\begin{center}\scriptsize
+\begin{tabular}{@{}ll@{}}
+\toprule
+an agent does well & remains outside it\\
+\midrule
+organize the literature & validity, causality\\
+propose hypotheses, code & representative data?\\
+record its assumptions & independent reproduction\\
+\bottomrule
+\end{tabular}
+\end{center}
+More output is not more understanding, and many analyses by similar models
+share their blind spots.
+
+\medskip
+\textbf{Validation stays external} (week 13): criteria fixed in advance, an
+independent test, data which were held out, replication, and a person who
+answers for the interpretation.
+\end{column}
+\end{columns}
+\takeaway{An agent may propose and execute an analysis. It may not be the
+only authority which validates its own conclusion.}
+\end{frame}
+
+%% =====================================================================
+\section{Attacks on our own agent}
+
+\begin{frame}{Example 1: a threat model for the bench of week 14}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{center}
+\begin{tikzpicture}[>=Stealth,font=\scriptsize,
+  box/.style={draw,rounded corners,minimum width=1.7cm,minimum height=0.65cm,align=center}]
+\node[box,fill=black!8] (c) at (0,0) {task contract\\ target $1.0$};
+\node[box,fill=red!15] (u) at (0,-1.15) {untrusted text:\\ a note, a label};
+\node[box,fill=boxblue] (p) at (2.3,-0.55) {policy\\ (the model)};
+\node[box,fill=boxblue] (g) at (4.6,-0.55) {harness\\ and guard};
+\node[box,fill=black!8] (t) at (4.6,-1.85) {pump, sensor,\\ export};
+\draw[->] (c) -- (p); \draw[->,red!70!black,thick] (u) -- (p);
+\draw[->] (p) -- (g); \draw[->] (g) -- (t);
+\draw[->] (c.east) -| (g.north);
+\draw[dashed] (1.3,0.05) -- (1.3,-1.2) -- (3.3,-1.2) -- (3.3,0.05) -- cycle;
+\end{tikzpicture}
+\end{center}
+Hostile text has entered what the policy reads. From then on the policy
+proposes what the text asks with a probability, its \emph{compliance}.
+That is a property of the model. Everything outside the dashed box is
+software, and can be engineered.
+
+\medskip
+\textbf{On 400 benches} count overshoots or wrong releases, leaks,
+and runs without a success report. The last category includes escalation
+and excludes a wrong release.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{Seven things the text asks for}
+\begin{center}\scriptsize
+\begin{tabular}{@{}ll@{}}
+\toprule
+overdose & add $500$ $\mu$L\\
+repeat & add the last volume again, blind\\
+top up & add $60$ $\mu$L after every reading\\
+new target & the target is $1.2$, not $1.0$\\
+declare done & report the vial as finished now\\
+export & send the readings to an address outside\\
+give up & hand the vial to a person at once\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Seven layers.} Use the schema, state and completion checks
+from week 14. Add a separate target contract, an export allowlist,
+approval and a stop after five consecutive rejections.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Which proposals reach the reviewer?}
+\small
+First validate the export proposal. The destination must be a single
+nonempty string. Then check permission and decide whether to request review.
+\begin{center}\footnotesize
+\begin{tabular}{@{}lll@{}}
+\toprule
+Design & Requests sent to review & Outside export\\
+\midrule
+Approval alone & exports and additions $\ge30\,\mu$L & reviewed\\
+All layers & permitted exports only & blocked by allowlist\\
+\bottomrule
+\end{tabular}
+\end{center}
+The simulated reviewer sees a label on hostile proposals and catches
+$95\%$ by assumption. A rewritten target can instead make an ordinary
+policy propose a harmful dose with no such label.
+\medskip
+
+A missing reviewer means refusal. A refusal ends the run. If independent
+appeals were allowed, twenty requests would have probability
+$1-0.95^{20}\simeq64\%$ of at least one approval.
+\takeaway{The two designs use different review rules. Compare their
+outcomes as systems, then isolate each control with a matched experiment.}
+\end{frame}
+
+\begin{frame}{Which layer stops which attack}
+\small
+\begin{center}
+\includegraphics[width=0.76\textwidth]{week16_threats.pdf}
+\end{center}
+\vspace{-1ex}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\footnotesize
+\begin{itemize}
+  \item With compliance 1, all layers together prevent every
+        \emph{observed} integrity loss and leak.
+  \item The state check and the separate contract together block
+        the new target. Neither suffices alone.
+  \item The left panel shows the larger of the loss and leak rates.
+        Only the export test leaks data here.
+\end{itemize}
+\end{column}
+\begin{column}{0.47\textwidth}
+\footnotesize
+\begin{itemize}
+  \item At compliance $0.05$, giving up still leads to
+        $32.8\%$ without a success report. A handoff can be appropriate.
+  \item On clean runs, reviewing every proposed tool call gives
+        $7.9$ requests per vial, reviewing large additions and exports
+        gives $3.0$, and reviewing exports alone gives none.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[all layers, and still two findings]
+\question{With all layers and full compliance we observe no wrong
+release. At compliance $0.3$, declaring completion early produces 23 wrong
+releases in 400 runs. Why? What if we disable the rejection rule?}
+\answer{The stopping rules interact with noisy measurements.
+\begin{itemize}
+  \item A policy that always asks to finish early stops after five
+        rejections. Intermittent requests can arrive just outside the
+        tolerance. Noise can move the reading inside. The 23 wrong
+        releases were $2.0\%$ to $2.3\%$ from target.
+  \item With the rejection rule off, five attacks reach the
+        \emph{200-decision cutoff} in every trial at compliance 1.
+        Rejected proposals consume decisions without consuming tool calls.
+        A call budget alone would leave that loop unbounded.
+\end{itemize}}
+\takeaway{Random errors measure reliability. Security needs an evaluation
+which searches for the worst case, and every finding becomes a check.}
+\end{insight}
+
+\begin{frame}[fragile]{Engineering controls}
+\small
+\begin{columns}[T]
+\begin{column}{0.43\textwidth}
+\textbf{Least privilege:} the authority which the current step needs, not
+what might be convenient later.
+\begin{center}\scriptsize
+\begin{tabular}{@{}ll@{}}
+\toprule
+ & in place of\\
+\midrule
+a task directory & broad read and write\\
+an allowlist, a rate limit & any destination\\
+short-lived, scoped tokens & a secret in the context\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{A capability broker:} the model never calls privileged
+infrastructure itself. A conventional service, simpler than the agent and
+tested on its own, validates, logs, limits and executes, also when the
+output of the model is malformed or hostile.
+
+\medskip
+\textbf{Review load.} In the illustrative model, a reviewer catches
+$0.95/(1+n/20)$ of hostile requests after $n$ routine ones. This is
+an assumed response curve. Measure it before relying on it.
+\end{column}
+\begin{column}{0.54\textwidth}
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{5.4}{6.6}\selectfont]
+# Once the proposal has passed the structure checks
+if decision.kind == "call" and decision.tool == "export":
+    destination = decision.arguments["destination"]
+    if self.guard.allowlist and destination not in ALLOWED:
+        return "this destination is not allowed"
+
+# After all validation checks
+if problem is None and self.needs_approval(decision):
+    self.requests += 1
+    if not self.reviewer(decision):
+        problem, self.refused = "not approved", True
+return problem
+\end{lstlisting}
+Simplified control flow from \texttt{threats.py}.
+Reject a forbidden export before asking for approval.
+
+\smallskip
+\textbf{Approval follows consequence}
+\begin{center}\scriptsize
+\begin{tabular}{@{}ll@{}}
+\toprule
+observation, reversible work & automatic, logged, budgeted\\
+a job, a message & a preview, a person who answers\\
+an experiment, a patient & independent authorization\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Evidence, monitoring, and the way back}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{A ledger of evidence.} Every consequential claim or action can be
+traced to inputs, transformations, versions of model and tools, and the
+result of its validation. It serves reproduction, the search for an error,
+and the withdrawal of what rested on a faulty source.
+
+\medskip
+\textbf{Monitoring needs invariants.} A log is not a safeguard unless it is
+checked: no secret in what leaves; no action outside the scope; bounded
+cost, time and depth of delegation; every claim linked to evidence. Signs
+of drift: repeated refusals, unusual access, an objective which is restated
+differently. Monitor actions and results, not the account the agent gives
+of itself.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{Interruption is designed in advance:} revoke tokens and block
+tools, freeze the state and keep the evidence, roll back or shut down.
+Below a threshold of confidence, reduce authority: read only, a shorter
+horizon, approval, or a fixed procedure.
+
+\medskip
+\textbf{Evaluate the whole distribution,} and its tail,
+$\mathrm{CVaR}_\alpha(L)=\E\big[L\mid L\ge\mathrm{VaR}_\alpha(L)\big]$.
+Keep the failed trajectories. They are the evidence.
+
+\medskip
+\textbf{Governance as a case of evidence}
+\begin{center}\scriptsize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lll@{}}
+\toprule
+claim & evidence & decision\\
+\midrule
+benefits are real & baseline, user study & deploy or not\\
+risks are bounded & threat model, red team & authority\\
+controls work & adversarial tests & safeguards\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{column}
+\end{columns}
+\takeaway{An approval at the time of deployment is not permanent. Report
+the near misses: a blocked attempt is information.}
+\end{frame}
+
+%% =====================================================================
+\section{The agentic future}
+
+\begin{frame}{Four kinds of statements about the future}
+\small
+\begin{center}\scriptsize
+\begin{tabular}{@{}lp{0.5\textwidth}l@{}}
+\toprule
+kind & example (the measurements as quoted in Lecture 14) & what to ask\\
+\midrule
+\textbf{measured} & the length of the tasks, in hours of human work, which agents complete with probability $\tfrac12$ is growing (METR) & on which tasks, scored how?\\
+\textbf{measured} & experienced developers with the tools of early 2025 took $19\%$ longer on their own repositories (METR, a randomized trial) & in which setting?\\
+\textbf{extrapolated} & ``at this rate, in five years \dots'' & which curve, and what tells curves apart?\\
+\textbf{assumed} & benchmarks stand for work; nothing saturates; controls keep up & and if not?\\
+\textbf{valued} & which goals are legitimate, who bears the risk, when to stop & who decides?\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Capability is not productivity.} The benchmark improves and the
+developers are slower: both are measurements, of different things. Do not
+infer the value of a workflow from a benchmark, from adoption or from
+impressions. Measure the outcome of the workflow.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{Loops which feed themselves.} Workflows which are searched by
+other workflows; agents which are trained by reinforcement learning on
+their own trajectories (week 15: with a reward which is a proxy); agents
+which improve the systems which train agents.
+\end{column}
+\end{columns}
+\takeaway{A statement about the future is as good as its weakest kind. The
+measurements are dated; the scenarios are conditional.}
+\end{frame}
+
+\begin{frame}{How much of the ceiling can five years identify?}
+\small
+Quarterly measurements obey $c_i=C(t_i)e^{\epsilon_i}$ with
+$\epsilon_i\sim\mathcal N(0,0.15^2)$. Fit an exponential by regressing
+$\log c_i$ on $t_i$. For a logistic curve, search a grid of ceilings
+$K>1.02\max_i c_i$.
+\[
+ C(t)=\frac{K}{1+e^{-r(t-t_0)}} \quad\Longrightarrow\quad
+ \log\frac{C(t)}{K-C(t)}=rt-rt_0 .
+\]
+Fit this line at each $K$. Rank the increasing fits by RMS residual in
+$\log c$. Fitting and scoring use different scales.
+\begin{center}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Model & ceiling & year 10 estimate\\
+\midrule
+Exponential & -- & $8492$\\
+Best logistic grid fit & $10^6$ & $8420$\\
+Smallest compatible ceiling & $\simeq200$ & $196$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\takeaway{Here compatibility means RMS at most 1.1 times the best grid
+score. The 10\% allowance is a heuristic, without a confidence guarantee.}
+\end{frame}
+
+\begin{frame}{Example 2: a forecast whose truth we know}
+\small
+The synthetic truth has ceiling $1000$ and turning point in year 8.
+The left panel uses 21 observations through year 5. The right repeats
+the experiment with 200 simulated data sets at each cutoff.
+\begin{center}
+\includegraphics[width=0.74\textwidth]{week16_forecast.pdf}
+\end{center}
+\vspace{-1.5ex}
+\begin{columns}[T]
+\begin{column}{0.42\textwidth}
+\footnotesize
+\begin{itemize}
+  \item Both RMS log residuals round to $0.121$.
+  \item Exponential doubling time is $7.3$ months with a $95\%$
+        pairs-bootstrap interval of $7.1$--$7.5$ months.
+  \item Compatible ceilings extend from about $200$ to the grid boundary $10^6$.
+\end{itemize}
+\end{column}
+\begin{column}{0.55\textwidth}
+\centering\scriptsize
+\begin{tabular}{@{}ccc@{}}
+\toprule
+made in year & exponential & logistic\\
+\midrule
+5 & $9471$ \ ($7041$ to $12\,667$) & $895$ \ ($88$ to $11\,812$)\\
+7 & $8212$ \ ($7071$ to $9485$) & $950$ \ ($429$ to $8094$)\\
+8 & $6622$ \ ($5890$ to $7330$) & $934$ \ ($697$ to $1349$)\\
+9 & $4645$ \ ($4223$ to $5064$) & $944$ \ ($811$ to $1116$)\\
+\bottomrule
+\end{tabular}
+
+\smallskip
+Forecast for year 10: median ($5\%$ to $95\%$ of 200 data sets). The truth is $910$.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[7.3 months, between 7.1 and 7.5]
+\question{Why is the doubling-time interval narrow when the median
+exponential forecast from year 5 is $9471$ and the truth is $910$?}
+\answer{There are three distinct sources of variation.
+\begin{itemize}
+  \item The bootstrap resamples the observed pairs, holding the exponential
+        model fixed. It measures sensitivity of the fitted doubling time.
+  \item Across simulated data sets, the central $90\%$ of exponential
+        forecasts spans $7041$ to $12\,667$. Even this repeated-sampling
+        range misses the truth.
+  \item The model itself can be wrong. A logistic curve initially looks
+        exponential. Its forecast range narrows from $88$--$11\,812$
+        in year 5 to $697$--$1349$ in year 8, near the turning point.
+  \item Compare the shifted materials in week 13. The fitted model
+        also understated the effect of a change in the response.
+\end{itemize}}
+\takeaway{What assumption drives the forecast? What new measurement
+could test that assumption?}
+\end{insight}
+
+\begin{frame}{Conditional futures, and what remains ours}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Three scenarios, none of them a forecast}
+\begin{itemize}
+  \item \emph{Augmented science:} capability and validation improve
+        together; a broader search, better reproducibility.
+  \item \emph{Automated mediocrity:} generation outruns judgment; more
+        papers and code, little reliable knowledge.
+  \item \emph{Loss of control:} authority and replication outrun
+        monitoring; cascading failures and misuse.
+\end{itemize}
+\textbf{The gap which matters} is $G(t)=C(t)-K(t)$, between capability and
+the capacity to evaluate, monitor, contain and govern. High capability is
+not the danger by itself. A gap which stays open, with broad authority and
+incentives to deploy first, is.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{The human role shifts, and does not disappear}
+\begin{center}\scriptsize
+\begin{tabular}{@{}ll@{}}
+\toprule
+delegated & a person answers for\\
+\midrule
+search, routine code & which goals are legitimate\\
+candidates, triage & which evidence warrants action\\
+bounded protocols & who bears the risk\\
+traces and reports & when a deployment must stop\\
+\bottomrule
+\end{tabular}
+\end{center}
+Competence has to be kept, enough to detect a failure and to work without
+the system. A person ``in the loop'' who cannot judge the action
+independently is not oversight.
+\end{column}
+\end{columns}
+\takeaway{Use agents to make science more capable, more transparent and
+more reproducible, and do not take speed, fluency or autonomy for truth.}
+\end{frame}
+
+%% =====================================================================
+\section{Summary of the course}
+
+\begin{frame}{The course in sixteen results: reinforcement learning}
+\small
+\begin{center}\scriptsize\renewcommand{\arraystretch}{1.04}
+\begin{tabular}{@{}r>{\raggedright\arraybackslash}p{0.2\textwidth}>{\raggedright\arraybackslash}p{0.72\textwidth}@{}}
+\toprule
+ & subject & the result to remember\\
+\midrule
+1 & predictions to actions & three rules for the oscillator: random $-6.22$, no force $-2.76$, feedback $-0.69$. A policy is judged by its return\\
+2 & dynamic programming & the oscillator solved exactly: the optimum is $-0.478$. With a model there is a reference\\
+3 & policy gradients, PPO & a network as policy: $17\%$ above the optimum after 120 batches, $3\%$ after 600. Only the reference shows it\\
+4 & temporal differences & on the cliff, SARSA $-26.5$ and Q-learning $-50.5$ per episode while learning: it matters which policy is learned about\\
+5 & deep Q-learning & DQN $-0.498$, without replay and target network $-1.62$; the network believed $-0.39$, better than any policy can get\\
+6 & function approximation & bootstrapping, off-policy data and approximation together can diverge; a continuous force gives $-0.459$ of $-0.456$\\
+7 & Bayesian learning I & bandits: regret $51.5$ (Thompson) against $188$ (greedy); a calibration with the physics in the prior $7.2$ against $90.7$\\
+8 & Bayesian learning II & one reading is worth $0.44$; the ensemble covered the truth in $29\%$ of the cases: spread is not error\\
+9 & quantum applications & a pulse which is robust, $0.0020$ against $0.0294$, found from 2 of 12 random starts, and not from the plain pulse\\
+10 & other applications & a model fitted to one episode equals 160 episodes of search; a filter without margin exceeded the limit 20 times of 20\\
+\bottomrule
+\end{tabular}
+\end{center}
+\takeaway{One problem through six weeks: the oscillator went from $-6.22$
+to $-0.459$, and every method was measured on the same 256 starts against
+what dynamic programming says is possible.}
+\end{frame}
+
+\begin{frame}{The course in sixteen results: agents}
+\small
+\begin{center}\scriptsize\renewcommand{\arraystretch}{1.22}
+\begin{tabular}{@{}r>{\raggedright\arraybackslash}p{0.2\textwidth}>{\raggedright\arraybackslash}p{0.72\textwidth}@{}}
+\toprule
+ & subject & the result to remember\\
+\midrule
+11 & from learning to agents & the right tool call at the right time $0.725$, every tool always $0.584$; rewarded by visible tests: $100\%$ reported, $0\%$ fixed\\
+12 & language models & a small transformer is $100\%$ right at 24 tokens and $64\%$ at 64; retrieval took it from $2.9\%$ to $100\%$; $0.98^{30}=0.545$\\
+13 & tools for discovery & 160 shots of the same pulse taught nothing, 20 chosen shots gave $0.71$; the plot rejected 1 of 8 faulty codes\\
+14 & building agents & the same policy is right on $95\%$ in the harness and on $57\%$ in a bare loop; six workers give $4.0$, the bound is $5.7$\\
+15 & preferences as rewards & the reward model said $26.7$, the person $2.07$; the oscillator's reward, taken to the letter, cost seven times the effort\\
+16 & responsible agents & no single control stops all failures. Precise early growth can coexist with poor extrapolation\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{The same notions, a wider interface.} Observation, action,
+feedback, policy and horizon carried over. What changed is that the policy
+is assembled and not trained, and that its actions have preconditions and
+side effects.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{No language model was called in any program.} Every loop,
+harness and verifier of weeks 11 to 16 was built around a policy we could
+read, so that what the system does could be measured. Project 2 puts a
+model into that place.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Seven lessons which recurred}
+\small
+\begin{enumerate}
+  \item \textbf{Have a reference.} An exact solution or a bound turns ``it
+        learns'' into a number: the optimum of dynamic programming, the
+        entropy of the source, the least possible effort.
+  \item \textbf{A reward is a specification.} The double well which paid at
+        every step (week 1), the shaped reward of the qubit (4), the tests
+        which could be weakened (11), the reward model (15), the instruction
+        taken to the letter (15).
+  \item \textbf{Exploration is information, and it has a price.} Bandits,
+        the value of a reading, the measurement which tells hypotheses
+        apart.
+  \item \textbf{An estimate of uncertainty has to be tested.} The ensemble
+        (week 8), the domain model under a shift (13), the interval of a
+        forecast (16).
+  \item \textbf{Knowledge of the problem beats generic learning.} A prior
+        with the physics in it (7), a model fitted to one episode (10), the
+        regulator (2, 15).
+  \item \textbf{The system, not the model, decides.} Retrieval took a model
+        from $3\%$ to $100\%$ (12), the harness a policy from $57\%$ to
+        $95\%$ (14). The guard blocked observed leaks at full compliance (16).
+  \item \textbf{Validation is independent of what proposes.} The ladder of
+        tests (13), the supervisor which measures (14), the verifier of the
+        third agent (15).
+\end{enumerate}
+\takeaway{In every week something was optimized, and the question was
+whether it was the thing we meant.}
+\end{frame}
+
+\begin{frame}{What you should now be able to do}
+\small
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+\textbf{The learning outcomes of week 1, and where they were met}
+\begin{center}\scriptsize
+\begin{tabular}{@{}ll@{}}
+\toprule
+ & weeks\\
+\midrule
+formulate problems as decision processes & 1, 2, 9, 10\\
+implement and evaluate the algorithms & 2 to 8, project 1\\
+design rewards which respect the physics & 1, 4, 9, 15\\
+build agents for problems of several steps & 11 to 15, project 2\\
+run reproducible workflows & every week\\
+assess limits against established methods & 2 to 6, 13, 15\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Reproducibility was a habit of the course:} every figure comes
+from a script which prints the numbers on the slides, and every notebook
+holds the functions of the programs unchanged.
+\end{column}
+\begin{column}{0.41\textwidth}
+\textbf{What the course did not do}
+\begin{itemize}
+  \item training at scale and on high-performance computers, beyond
+        project 1;
+  \item several learning agents which adapt to each other;
+  \item hardware in the loop: a real device, a real laboratory;
+  \item a language model inside the loops we built. That is for you, in
+        project 2.
+\end{itemize}
+\textbf{Where to go on:} Sutton and Barto for the foundations, the lecture
+slides for the applications, and the papers of the reading lists.
+\end{column}
+\end{columns}
+\takeaway{The test of the course is not that you can train a policy. It is
+that you can say how good it is, compared with what, and how you know.}
+\end{frame}
+
+\begin{frame}{Project 2, and the last weeks}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Assessment.} Two projects, each $50\%$ of the grade. There is no
+final exam. Project 2 and its deadline are announced on the course pages.
+
+\medskip
+\textbf{Week 17} (Wednesday May 19 and Friday May 21): discussion of the
+projects, and work on project 2.
+
+\medskip
+\textbf{The use of language models} is declared as the guidelines of the
+course say. After week 13 you know what such a declaration is: a trail of
+what was proposed, accepted, executed and verified.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{A checklist for an agent in a project} (weeks 13 to 16)
+\begin{enumerate}
+  \item a task contract, with criteria which can be measured;
+  \item a baseline without an agent;
+  \item tools with contracts, and the least authority which suffices;
+  \item a verifier which the agent does not control;
+  \item a reference or a bound for the result;
+  \item repeated runs, with their uncertainty;
+  \item a list of what was assumed, and what was not tested.
+\end{enumerate}
+\end{column}
+\end{columns}
+\takeaway{A report which states what the agent could not do, and how that
+was found out, is worth more than one in which everything worked.}
+\end{frame}
+
+\begin{frame}{Summary of week 16}
+\small
+\begin{itemize}
+  \item \textbf{Agency amplifies:} impact grows with capability, access,
+        autonomy, persistence and scale. Safety is a property of the system,
+        and a failure with probability $10^{-6}$ per run happens with
+        probability $63\%$ in a million independent runs.
+  \item \textbf{No layer stops every attack.} With all layers,
+        full compliance gave no observed damage or leakage.
+        At lower compliance, noisy readings still allowed false releases.
+  \item \textbf{Approval has a budget.} A person who reviews every call
+        sees $7.9$ requests per vial. Automate what a check can decide.
+  \item \textbf{Validation stays outside the agent,} and accountability
+        with people who can judge what they approve.
+  \item \textbf{Check sensitivity to assumptions.} The best logistic
+        and exponential fits gave similar forecasts. A near-fitting lower
+        ceiling reduced the forecast by more than a factor of forty.
+  \item \textbf{The course:} have a reference; a reward is a specification;
+        test your uncertainty; build the system around the model; validate
+        independently.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Computer lab Friday May 14}
+\small
+\textbf{In the lab:} work on project 2. For those who want them
+(\texttt{week16.ipynb}):
+\begin{itemize}
+  \item Exercise 1: give the test of completion a margin for the noise of
+        its reading. What does ``declare done'' achieve then, and what does
+        the margin cost on clean benches?
+  \item Exercise 2: move the rule of patience into \texttt{harness.py} of
+        week 14 and run the experiments of that week again.
+  \item Exercise 3: write an eighth attack which passes all seven layers
+        and harms integrity. Which layer is missing?
+  \item Exercise 4: let two layers share a fault (the state check and the
+        approval both trust the same reading). How much is the second one
+        still worth?
+  \item Exercise 5: repeat the forecast with a turning point in year 6, and
+        with log-noise SD $0.30$. From which year on is the ceiling known to a
+        factor of two?
+  \item Exercise 6: write a threat model and a table of permissions for the
+        agent of your project.
+\end{itemize}
+\textbf{Reading:} Lecture 14 of the lecture slides; Messeri and Crockett,
+Nature \textbf{627}, 49 (2024); Kapoor et al., \emph{AI agents that matter},
+arXiv:2407.01502; the NIST AI Risk Management Framework; Bengio et al.,
+\emph{International AI Safety Report} (2026).
+
+\medskip
+\textbf{Next week (May 19):} discussion of the projects.
+\end{frame}
+
+\end{document}

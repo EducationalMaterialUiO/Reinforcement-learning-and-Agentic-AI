@@ -30,7 +30,7 @@ def figure_ladder(rungs, save=None):
     axes[0].set_yticks(range(len(rungs)))
     axes[0].set_yticklabels([f"week {r[2]}" for r in rungs], fontsize=7)
     axes[0].set_xlabel("cost (minus the mean return), logarithmic")
-    axes[0].set_title("(a) from random forces to the optimum", fontsize=9)
+    axes[0].set_title("(a) oscillator with different force constraints", fontsize=9)
     axes[0].set_xticks([0.4, 1, 2, 5])
     axes[0].set_xticklabels(["0.4", "1", "2", "5"])
     axes[0].minorticks_off()
@@ -68,26 +68,26 @@ def figure_toolcall(factors, calibration, save=None):
     shade = {"simulate": RED, "retrieve": YELLOW, "answer": GREEN}
     for action, low, high in regions():
         axes[0].axvspan(low, high, color=shade[action], alpha=0.18, lw=0)
-        axes[0].text((low + high) / 2, 0.95, action, ha="center", fontsize=8, color=shade[action])
+        axes[0].text((low + high) / 2, 1.045, action, ha="center", fontsize=8, color=shade[action])
     axes[0].plot(beliefs, np.abs(2 * beliefs - 1), color=GREY, lw=1.3, ls="--", label="answer at once")
     axes[0].plot(beliefs, [optimal(round(float(b), 10))[0] for b in beliefs], color=BLUE, lw=1.5,
                  label="optimal use of the tools")
     axes[0].set_xlim(0.5, 1.0)
-    axes[0].set_ylim(0, 1.02)
+    axes[0].set_ylim(0, 1.12)
     axes[0].set_xlabel("belief in the more likely answer")
     axes[0].set_ylabel("expected utility")
     axes[0].set_title("(a) the value of a belief, and what to do first", fontsize=9)
     axes[0].legend(frameon=False, fontsize=7.5, loc="lower right", bbox_to_anchor=(0.98, 0.08))
     axes[1].semilogx(factors, calibration[:, 0], color=BLUE, lw=1.5, marker="o", ms=3,
-                     label="optimal rule on the model's belief")
+                     label="adaptive rule at factor k")
     for name, rule, color in (("answer at once", direct, GREY), ("retrieve, then answer", pipeline, YELLOW),
                               ("every tool, then answer", every_tool, RED)):
-        axes[1].axhline(average(rule)[0], color=color, lw=1.2, ls="--", label=name)
+        axes[1].axhline(average(rule)[0], color=color, lw=1.2, ls="--", label=f"{name}, k=1")
     axes[1].set_xticks(factors)
     axes[1].set_xticklabels([f"{k:g}" for k in factors])
     axes[1].minorticks_off()
-    axes[1].set_ylim(0.38, 0.75)
-    axes[1].set_xlabel("confidence of the model: its log-odds / the true log-odds")
+    axes[1].set_ylim(0.36, 0.75)
+    axes[1].set_xlabel("factor k multiplying prior log-odds")
     axes[1].set_ylabel("mean utility over the questions")
     axes[1].set_title("(b) underconfident (left), calibrated (1), overconfident (right)", fontsize=9)
     axes[1].legend(frameon=False, fontsize=7.5, loc="lower center", ncol=2)
@@ -117,16 +117,16 @@ def figure_agents(results, save=None):
     """Right answers against the shots spent, for both data sheets."""
     fig, axes = plt.subplots(1, 2, figsize=(10.0, 3.1), sharey=True)
     colors = (GREY, YELLOW, RED, BLUE, GREEN)
-    for ax, center, title in ((axes[0], 2.0, "(a) the data sheet is right"),
-                              (axes[1], 2.5, "(b) the data sheet is out of date")):
+    for ax, center, title in ((axes[0], 2.0, "(a) matched data sheet"),
+                              (axes[1], 2.5, "(b) shifted population")):
         for (name, _, _), (s, n, _, _), color in zip(CONTROLLERS, results[center], colors):
             ax.plot(n, 100 * s, "o", color=color, ms=7, label=name)
         ax.set_xlim(-15, 330)
         ax.set_ylim(-5, 108)
         ax.set_xlabel("shots used (mean of 400 devices)")
         ax.set_title(title, fontsize=9)
-    axes[0].set_ylabel("answers within 2% (%)")
-    axes[1].legend(frameon=False, fontsize=7.5, loc="center right")
+    axes[0].set_ylabel("successful pulse estimates (%)")
+    axes[1].legend(frameon=False, fontsize=7.5, loc="lower right")
     fig.tight_layout()
     if save:
         fig.savefig(save)

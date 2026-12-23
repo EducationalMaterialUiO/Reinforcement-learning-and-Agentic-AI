@@ -1,7 +1,7 @@
 """Experiments and figures of the week 7 lecture (FYS4425/9425, spring 2027).
 
 Run:  python make_week7_figures.py
-Runs all experiments (about one minute), writes week7_*.pdf for the slides
+Runs all experiments, writes week7_*.pdf for the slides
 and prints the numbers quoted there.  The same functions are used, verbatim,
 in week7.ipynb.
 """
@@ -65,16 +65,20 @@ def figure_bandit(results, save=None):
         axes[0].plot(t, regret.mean(axis=0), color=color, lw=1.4, label=method)
         axes[1].plot(np.linspace(0, 100, len(regret)), np.sort(regret[:, -1]), color=color,
                      lw=1.4, label=method)
-    axes[0].plot(t[99:], regret.mean(axis=0)[-1] + lai_robbins() * np.log(t[99:] / horizon),
-                 color="k", lw=0.8, ls=":", label="slope $c\\,\\ln T$")
+    # Match the asymptotic slope at the Thompson endpoint, without
+    # suggesting a finite-time lower bound or plotting negative losses.
+    ref = results["thompson"][0][:, -1].mean() + lai_robbins() * np.log(t / horizon)
+    show = ref >= 0
+    axes[0].plot(t[show], ref[show], color="k", lw=0.8, ls=":",
+                 label=r"$c\,\ln T$ + offset")
     axes[0].set_xscale("log"); axes[0].set_xlim(10, horizon)
-    axes[0].set_xlabel("round $T$"); axes[0].set_ylabel("mean regret")
+    axes[0].set_xlabel("round $T$"); axes[0].set_ylabel("mean pseudo-regret")
     axes[0].set_title("(a) mean of the runs", fontsize=9)
     axes[0].legend(frameon=False, fontsize=7.5)
-    axes[1].set_yscale("log")
-    axes[1].set_xlabel("runs, sorted (%)")
-    axes[1].set_ylabel(f"regret after {horizon} rounds")
-    axes[1].set_title("(b) the single runs", fontsize=9)
+    axes[1].set_yscale("symlog", linthresh=1)
+    axes[1].set_xlabel("percentile within each method")
+    axes[1].set_ylabel(f"pseudo-regret after {horizon} rounds")
+    axes[1].set_title("(b) sorted losses (linear scale up to 1)", fontsize=9)
     fig.tight_layout()
     if save:
         fig.savefig(save)
@@ -155,12 +159,12 @@ def figure_calibration(results, save=None):
         axes[1].plot(np.arange(1, regret.shape[1] + 1), regret.mean(axis=0), color=color,
                      lw=1.4, label=name)
         if spread.any():
-            axes[2].plot(np.arange(1, len(spread) + 1), spread, color=color, lw=1.4, label=name)
-    axes[1].set_xlabel("shots"); axes[1].set_ylabel("mean regret (failed inversions)")
+            axes[2].plot(np.arange(1, len(spread)), spread[1:], color=color, lw=1.4, label=name)
+    axes[1].set_xlabel("shots"); axes[1].set_ylabel("mean excess failures (expected)")
     axes[1].set_title("(b) the cost of calibrating", fontsize=9)
     axes[1].legend(frameon=False, fontsize=7)
     axes[2].set_xscale("log"); axes[2].set_yscale("log")
-    axes[2].set_xlabel("shots"); axes[2].set_ylabel("posterior std of $\\Omega$")
+    axes[2].set_xlabel("completed shots"); axes[2].set_ylabel("mean posterior std of $\\Omega$")
     axes[2].set_title("(c) what is known about $\\Omega$", fontsize=9)
     axes[2].legend(frameon=False, fontsize=7)
     fig.tight_layout()
@@ -187,14 +191,14 @@ def figure_lake(results, save=None, window=50):
                      label=name)
         regret = np.cumsum(best - success, axis=1)
         for row in regret:
-            axes[1].plot(row, color=color, lw=0.4, alpha=0.35)
-        axes[1].plot(regret.mean(axis=0), color=color, lw=1.6, label=name)
+            axes[1].plot(np.arange(1, len(row) + 1), row, color=color, lw=0.4, alpha=0.35)
+        axes[1].plot(np.arange(1, success.shape[1] + 1), regret.mean(axis=0), color=color, lw=1.6, label=name)
     axes[0].axhline(best, color="k", lw=0.8, ls=":", label="known model")
     axes[0].set_xlabel("episode"); axes[0].set_ylabel(f"success rate, last {window} episodes")
     axes[0].set_title("(a) reaching the goal", fontsize=9)
     axes[0].legend(frameon=False, fontsize=7.5)
-    axes[1].set_xlabel("episode"); axes[1].set_ylabel("regret (lost successes)")
-    axes[1].set_title("(b) regret: the 20 seeds and their mean", fontsize=9)
+    axes[1].set_xlabel("episode"); axes[1].set_ylabel("observed success shortfall")
+    axes[1].set_title(f"(b) cumulative shortfall, {len(success)} seeds and mean", fontsize=9)
     fig.tight_layout()
     if save:
         fig.savefig(save)
@@ -212,7 +216,7 @@ if __name__ == "__main__":
     for name, (regret, spread) in calibration.items():
         if spread.any():
             print(f"  {name}: posterior std of Omega after 10, 100, 1000 shots:"
-                  f" {spread[10]:.3f} {spread[100]:.3f} {spread[999]:.3f}")
+                  f" {spread[10]:.3f} {spread[100]:.3f} {spread[-1]:.3f}")
     lake = experiment_lake()
     figure_lake(lake, "week7_lake.pdf")
     for name, success in lake.items():

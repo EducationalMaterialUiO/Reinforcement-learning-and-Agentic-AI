@@ -47,7 +47,7 @@ def figure_validation(table, save=None):
     axes[1].xaxis.tick_top()
     axes[1].tick_params(length=0)
     axes[1].spines[:].set_visible(False)
-    axes[1].set_xlabel("(b) the ladder of tests, from weak to strong", fontsize=9)
+    axes[1].set_xlabel("(b) checks on each implementation", fontsize=9)
     fig.tight_layout()
     if save:
         fig.savefig(save)
@@ -66,7 +66,7 @@ def figure_design(results, save=None):
     axes[0].axvline(1.0, color=GREY, lw=0.8, ls=":")
     axes[0].set_ylim(0, 1.3)
     axes[0].set_xlabel("pulse duration $T$ (units of $\\pi/\\Omega$)")
-    axes[0].set_ylabel("probability of reading $|1\\rangle$")
+    axes[0].set_ylabel("readout probability or information (nats)")
     axes[0].set_title("(a) three explanations of $P_1=0.95$ at the $\\pi$ pulse", fontsize=9)
     axes[0].legend(frameon=False, fontsize=7.5, ncol=2, loc="upper center")
     style = {"repeat": (GREY, "repeat the $\\pi$ pulse"), "sweep": (YELLOW, "sweep the duration"),
@@ -76,9 +76,9 @@ def figure_design(results, save=None):
                      marker="o", ms=3, label=label)
     axes[1].set_ylim(0.25, 1.0)
     axes[1].set_xlabel("shots")
-    axes[1].set_ylabel("posterior probability of the true hypothesis")
+    axes[1].set_ylabel("mean posterior mass on true hypothesis")
     axes[1].set_title("(b) the same budget, three designs", fontsize=9)
-    axes[1].legend(frameon=False, fontsize=7.5, loc="lower right")
+    axes[1].legend(frameon=False, fontsize=7.5, loc="center right")
     fig.tight_layout()
     if save:
         fig.savefig(save)
@@ -92,10 +92,8 @@ def figure_surrogate(labels, errors, shifts, shifted, save=None):
     for column, color, label in ((0, RED, "from scratch (30 inputs)"), (1, BLUE, "pretrained features (4 weights)"),
                                  (2, GREY, "oracle (the true features)")):
         axes[0].loglog(labels, errors[:, column], color=color, lw=1.4, marker="o", ms=3, label=label)
-    axes[0].axhline(0.1, color="k", lw=0.8, ls=":")
-    axes[0].text(labels[-1], 0.104, "noise of one measurement", fontsize=7.5, ha="right")
     axes[0].set_xlabel("measurements of the new family")
-    axes[0].set_ylabel("error of the prediction")
+    axes[0].set_ylabel("RMSE for noise-free property")
     axes[0].set_title("(a) a new family of materials", fontsize=9)
     axes[0].set_yticks([0.02, 0.05, 0.1, 0.2, 0.5])
     axes[0].set_yticklabels(["0.02", "0.05", "0.1", "0.2", "0.5"])
@@ -104,7 +102,7 @@ def figure_surrogate(labels, errors, shifts, shifted, save=None):
     axes[1].plot(shifts, shifted[:, 0], color=RED, lw=1.4, marker="o", ms=3, label="actual error")
     axes[1].plot(shifts, shifted[:, 1], color=BLUE, lw=1.4, marker="o", ms=3, label="predicted standard deviation")
     axes[1].set_xlabel("displacement of the new materials (standard deviations)")
-    axes[1].set_ylabel("error")
+    axes[1].set_ylabel("test RMSE or mean predicted SD")
     twin = axes[1].twinx()
     twin.plot(shifts, 100 * shifted[:, 2], color=GREEN, lw=1.4, ls="--", marker="s", ms=3)
     twin.axhline(95, color=GREEN, lw=0.8, ls=":")

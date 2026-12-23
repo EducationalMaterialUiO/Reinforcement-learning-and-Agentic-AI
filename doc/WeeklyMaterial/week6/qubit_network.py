@@ -89,8 +89,9 @@ def myopic_policy(r, target, t, rng):
 
 
 def evaluate_pulses(policy, targets=None, n=4096, seed=1234):
-    """Final fidelities and returns of a policy for n episodes with fresh
-    noise; the targets are random unless given."""
+    """Final fidelities and mean undiscounted return with fresh noise.
+    The seed sets the targets (if omitted) and detunings. To reproduce
+    a sampled network policy also set the PyTorch seed."""
     rng = np.random.default_rng(seed)
     target = random_targets(n, rng) if targets is None else targets
     r = np.tile([0.0, 0.0, 1.0], (len(target), 1))             # the state |0>
@@ -100,7 +101,9 @@ def evaluate_pulses(policy, targets=None, n=4096, seed=1234):
         r = pulse(r, action, rng)
         cost += PULSE_COST[action]
     f = fidelity(r, target)
-    return dict(fidelity=f.mean(), stderr=f.std(ddof=1) / np.sqrt(len(f)),
+    initial = 0.5 * (1 + target[:, 2])  # start at the north pole
+    stderr = f.std(ddof=1) / np.sqrt(len(f)) if len(f) > 1 else np.nan
+    return dict(fidelity=f.mean(), stderr=stderr, mean_return=(f - initial - cost).mean(),
                 infidelity=1 - f.mean(), pulses=cost.mean() / PULSE_COST[1],
                 all=f, targets=target)
 
@@ -140,6 +143,8 @@ def pulse_network_policy(model, greedy=True):
 def collect_qubit(model, rng, config, reward_mode="shaped"):
     """config.n_episodes episodes with random targets and the present policy,
     in the form which ppo_update of week 3 expects."""
+    if reward_mode not in ("shaped", "terminal"):
+        raise ValueError("reward_mode must be 'shaped' or 'terminal'")
     n = config.n_episodes
     target = random_targets(n, rng)
     r = np.tile([0.0, 0.0, 1.0], (n, 1))

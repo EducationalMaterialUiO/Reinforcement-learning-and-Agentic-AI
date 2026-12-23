@@ -120,7 +120,7 @@ def figure_oscillator(sizes, marks, scores, tables, save=None):
     axes[0].loglog([3840, 19200], [0.557, 0.492], "s--", ms=4, color=RED,
                    label="PPO network (week 3)")
     axes[0].axhline(0.478, color="k", lw=0.8)
-    axes[0].text(1100, 0.44, "optimum (week 2)", fontsize=7)
+    axes[0].text(1100, 0.44, "grid DP (week 2)", fontsize=7)
     axes[0].set_ylim(0.4, 6)
     axes[0].set_xlabel("training episodes")
     axes[0].set_ylabel("mean cost $-G_0$ on the test starts")
@@ -152,14 +152,16 @@ def qubit_experiment(seeds=range(5)):
                 ("Q-learning, terminal reward", "q-learning", "terminal"))
     results = {}
     for name, method, mode in settings:
-        fidelities, curves = [], []
+        fidelities, curves, returns = [], [], []
         for seed in seeds:
             env = QubitPulseEnv(reward_mode=mode, seed=seed)
             Q, during = train_table(env, method, seed=seed + 1)
-            fidelities.append(evaluate_rule(env, lambda s: int(np.argmax(Q[s])))[0])
+            f, _, g = evaluate_rule(env, lambda s: int(np.argmax(Q[s])))
+            fidelities.append(f)
+            returns.append(g)
             curves.append(during)
         results[name] = (np.array(fidelities), np.mean(curves, axis=0))
-        print(f"  {name:30s} fidelity {np.mean(fidelities):.4f} +/- {np.std(fidelities, ddof=1):.4f}")
+        print(f"  {name:30s} fidelity {np.mean(fidelities):.4f} +/- {np.std(fidelities, ddof=1):.4f}  return {np.mean(returns):.4f}")
     return results
 
 
@@ -215,11 +217,11 @@ def figure_gae(results, save=None):
     fig, axes = plt.subplots(1, 2, figsize=(10.0, 3.1))
     lams = list(results)
     for lam in lams:
-        axes[0].semilogy(np.full(3, lam), -results[lam][0], "o", ms=4, color=BLUE)
+        axes[0].semilogy(np.full(len(results[lam][0]), lam), -results[lam][0], "o", ms=4, color=BLUE)
     axes[0].axhline(0.478, color="k", lw=0.8)
-    axes[0].text(0.02, 0.43, "optimum", fontsize=7)
+    axes[0].text(0.02, 0.43, "grid DP", fontsize=7)
     axes[0].set_xlabel("$\\lambda$  (0: one-step TD error,  1: complete return)")
-    axes[0].set_ylabel("mean cost on the test starts, three seeds")
+    axes[0].set_ylabel("test cost per seed")
     transitions = 2.56 * 5 * np.arange(len(results[lams[0]][1]))
     for lam, color in zip((0.5, 0.8, 0.9, 0.95, 1.0), (GREY, YELLOW, GREEN, BLUE, RED)):
         axes[1].semilogy(transitions, results[lam][1], color=color, lw=1.2,

@@ -1,0 +1,1085 @@
+%% FYS4425/9425, spring 2027.  Week 2, Wednesday January 27, 2027.
+%% Learning values and policies: the Bellman equations, dynamic programming
+%% when the model is known, and Monte Carlo learning when only sampled
+%% episodes are available.  The oscillator of week 1 is solved by dynamic
+%% programming, which gives the reference for the network of week 3.
+%% Sources (all in doc/BookML/FYS4425 of the MachineLearning repository):
+%%   LectureSlides/Lecture 2 - Learning Values and Policies.pdf
+%%   Notebooks/week2.ipynb     (grid world, FrozenLake, Blackjack)
+%%   IntroSlides/main.tex, slides 32-36 (returns, the objective)
+%% The figures week2_*.pdf are written by make_week2_figures.py; the same
+%% code is in week2.ipynb.  Every number quoted here is printed by
+%% dp_gridworld.py, dp_frozenlake.py, dp_oscillator.py or monte_carlo.py.
+%% Build:  pdflatex week2.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\graphicspath{{./}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+\newcommand{\takeaway}[1]{\begin{block}{}#1\end{block}}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\cS}{\mathcal{S}}
+\newcommand{\cA}{\mathcal{A}}
+\newcommand{\cR}{\mathcal{R}}
+\definecolor{boxblue}{RGB}{225,236,246}
+\definecolor{dblue}{RGB}{0,68,136}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 2: Learning Values and Policies}
+\subtitle{Bellman equations, dynamic programming when the model is known,
+  and Monte Carlo learning when it is not\\[3pt]
+  \small FYS4425/9425 Reinforcement Learning and AI Agents for the Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Wednesday January 27, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 2}
+\small
+\textbf{Lecture, Wednesday January 27 (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{Bellman equations:} the value functions satisfy
+        self-consistency relations, which follow from
+        $G_t=R_{t+1}+\gamma G_{t+1}$
+  \item \textbf{Optimal values:} what it means to act optimally, prediction
+        and control, and policy improvement
+  \item \textbf{Dynamic programming:} policy evaluation, policy iteration and
+        value iteration when the model is known; a grid world and FrozenLake
+  \item \textbf{The oscillator:} a grid policy for the task
+        of week 1, and what classical control theory says about it
+  \item \textbf{Monte Carlo learning:} values and policies from complete
+        sampled episodes, without the model; the oscillator and Blackjack
+\end{itemize}
+\medskip
+\textbf{Computer lab, Friday January 29:} the notebook of the week
+(\texttt{week2.ipynb}) and its exercises.
+
+\medskip
+\textbf{Material of the week:} these slides, \texttt{week2.ipynb}, and the
+programs \texttt{dp\_gridworld.py}, \texttt{dp\_frozenlake.py},
+\texttt{dp\_oscillator.py} and \texttt{monte\_carlo.py}
+(with \texttt{oscillator.py} from week 1).
+\end{frame}
+
+\begin{frame}{Where we were}
+\small
+The agent--environment loop $S_t\to A_t\to(R_{t+1},S_{t+1})$, with a policy
+$\pi(a\mid s)$ and a transition--reward kernel $p(s',r\mid s,a)$. The return
+and the two value functions of a policy are
+\[
+  G_t=R_{t+1}+\gamma\,G_{t+1},\qquad
+  v_\pi(s)=\E_\pi[G_t\mid S_t=s],\qquad
+  q_\pi(s,a)=\E_\pi[G_t\mid S_t=s,A_t=a].
+\]
+\textbf{The oscillator:} $x_{t+1},v_{t+1}$ from $(x_t,v_t,f_t)$ with
+$f_t\in\{-2,0,+2\}$, 80 decisions, reward
+$-\Delta t\,[x_{t+1}^2+0.1v_{t+1}^2+0.02f_t^2]$, $\gamma=1$. Mean returns of
+three policies written by hand, on 256 starting points:
+\begin{center}
+\begin{tabular}{lccc}
+ & uniform random & no force & feedback $-2x-2v$\\
+ $\widehat J$ & $-6.22$ & $-2.76$ & $-0.69$
+\end{tabular}
+\end{center}
+\textbf{The questions left open:}
+\begin{itemize}
+  \item From $(x,v)=(1,0)$, zero force has the best immediate reward. Is it
+        the best first action?
+  \item How good can a policy for this task be at all?
+\end{itemize}
+Today we answer both, and we ask the sharper question of the week:
+\emph{how do we find useful values and policies?}
+\end{frame}
+
+\begin{frame}{One question, two computational settings}
+\small
+\begin{columns}[T]
+\column{.47\textwidth}
+\begin{block}{Model-based}
+The kernel $p(s',r\mid s,a)$ is available. Expectations are computed by
+summing over the possible outcomes.
+
+\smallskip
+\emph{A trusted simulator whose equations we can read.}
+\end{block}
+\column{.47\textwidth}
+\begin{block}{Model-free}
+Only samples $(S_t,A_t,R_{t+1},S_{t+1})$ are available. Values are estimated
+from interaction.
+
+\smallskip
+\emph{A laboratory experiment, or a simulator used as a black box.}
+\end{block}
+\end{columns}
+\medskip
+\begin{center}
+\begin{tabular}{llll}
+\toprule
+ & What is used & Method & When\\
+\midrule
+Known model & exact expectations over $p$ & dynamic programming & today\\
+Sampled episodes & complete returns $G_t$ & Monte Carlo & today\\
+Sampled transitions & one-step targets & temporal differences & week 4\\
+\bottomrule
+\end{tabular}
+\end{center}
+The Bellman equations are not one more algorithm. They are the recursive
+principle behind all three rows.
+\end{frame}
+
+%% =====================================================================
+\section{Bellman equations}
+
+\begin{frame}{From the return recursion to a self-consistency relation}
+\small
+Fix a policy $\pi$ and start from the definition,
+\[
+  v_\pi(s)=\E_\pi[G_t\mid S_t=s]
+          =\E_\pi[R_{t+1}+\gamma\,G_{t+1}\mid S_t=s].
+\]
+We evaluate the expectation in the order in which things happen:
+\begin{enumerate}
+  \item the policy chooses $a$ with probability $\pi(a\mid s)$;
+  \item the environment produces $(s',r)$ with probability $p(s',r\mid s,a)$;
+  \item from $s'$ on, the expected return is $v_\pi(s')$, by the Markov
+        property and the definition of $v_\pi$.
+\end{enumerate}
+\begin{block}{Bellman expectation equation for $v_\pi$}
+\[
+  v_\pi(s)=\sum_{a\in\cA(s)}\pi(a\mid s)\sum_{s'\in\cS}\sum_{r\in\cR}
+  p(s',r\mid s,a)\,\bigl[r+\gamma\,v_\pi(s')\bigr].
+\]
+\end{block}
+\centering value now $=$ average of [ reward now $+$ discounted value later ]
+\end{frame}
+
+\begin{frame}{The Bellman expectation equation for the action values}
+\small
+For $q_\pi(s,a)$ the first action is given, so we only average over the
+answer of the environment:
+\[
+  q_\pi(s,a)=\sum_{s'\in\cS}\sum_{r\in\cR}p(s',r\mid s,a)\,
+  \bigl[r+\gamma\,v_\pi(s')\bigr].
+\]
+With $v_\pi(s')=\sum_{a'}\pi(a'\mid s')\,q_\pi(s',a')$ this becomes a
+recursion for $q_\pi$ alone,
+\[
+  q_\pi(s,a)=\sum_{s',r}p(s',r\mid s,a)\,
+  \Bigl[r+\gamma\sum_{a'\in\cA(s')}\pi(a'\mid s')\,q_\pi(s',a')\Bigr].
+\]
+\takeaway{The Bellman equations replace a quantity which involves the whole
+future, $G_t$, by a relation between neighboring states. Most algorithms of
+the first half of the course differ in how they solve or estimate these
+relations.}
+
+\medskip
+At a terminal state there is no future: its value is zero by definition.
+\end{frame}
+
+\begin{frame}{For a finite number of states this is a linear system}
+\small
+Number the states $1,\dots,n$ and collect the values in a vector
+$\bm{v}_\pi\in\mathbb{R}^n$. Define
+\[
+  (\bm{r}_\pi)_s=\sum_a\pi(a\mid s)\,r(s,a),\qquad
+  (\bm{P}_\pi)_{ss'}=\sum_a\pi(a\mid s)\,p(s'\mid s,a),
+\]
+the expected reward of one step and the matrix of transition probabilities
+under $\pi$. The Bellman expectation equation reads
+\[
+  \bm{v}_\pi=\bm{r}_\pi+\gamma\,\bm{P}_\pi\bm{v}_\pi
+  \qquad\Longrightarrow\qquad
+  \bm{v}_\pi=(\bm{I}-\gamma\bm{P}_\pi)^{-1}\bm{r}_\pi .
+\]
+\begin{itemize}
+  \item $\bm{P}_\pi$ is a stochastic matrix, its eigenvalues have modulus at
+        most 1. For $\gamma<1$ the matrix $\bm{I}-\gamma\bm{P}_\pi$ is
+        therefore invertible, and $v_\pi$ exists and is unique.
+  \item The solution costs $\mathcal{O}(n^3)$ operations. This is fine for 25
+        states and hopeless for $10^{20}$.
+  \item Expanding the inverse,
+        $\bm{v}_\pi=\sum_{k\ge0}\gamma^k\bm{P}_\pi^k\bm{r}_\pi$: the expected
+        reward $k$ steps ahead, discounted by $\gamma^k$. This is the
+        definition of the value, summed step by step.
+\end{itemize}
+\end{frame}
+
+%% =====================================================================
+\section{Optimal values and policy improvement}
+
+\begin{frame}{Optimal value functions}
+\small
+$v_\pi$ and $q_\pi$ evaluate one policy. To compare policies we define
+\[
+  v_*(s)=\max_\pi v_\pi(s),\qquad q_*(s,a)=\max_\pi q_\pi(s,a),
+\]
+the best expected return which can be obtained from $s$, and after first
+taking $a$ in $s$.
+\begin{block}{Bellman optimality equations}
+\[
+  v_*(s)=\max_{a\in\cA(s)}\sum_{s',r}p(s',r\mid s,a)\,
+  \bigl[r+\gamma\,v_*(s')\bigr],
+\]
+\[
+  q_*(s,a)=\sum_{s',r}p(s',r\mid s,a)\,
+  \Bigl[r+\gamma\max_{a'\in\cA(s')}q_*(s',a')\Bigr].
+\]
+\end{block}
+Compared with the expectation equations, the average over the policy has
+become a maximum over the actions,
+$\sum_a\pi(a\mid s)(\cdots)\to\max_a(\cdots)$. The equations are no longer
+linear.
+
+\medskip
+If $q_*$ is known, an optimal policy is to act greedily:
+$\pi_*(s)\in\arg\max_{a}q_*(s,a)$. No model is needed for this last step,
+which is why action values are the natural object for control.
+\end{frame}
+
+\begin{frame}{Prediction, control, and why greedy improvement works}
+\small
+\begin{description}
+  \item[Prediction] the policy is fixed; find $v_\pi$ or $q_\pi$.
+        \emph{How good is this policy?}
+  \item[Control] find a policy with a large expected return.
+        \emph{What should the agent do?}
+\end{description}
+The two are connected by the \textbf{policy improvement theorem}.
+\begin{block}{Policy improvement theorem}
+Let $\pi$ be any policy and $\pi'$ a deterministic policy with
+\[
+  q_\pi\bigl(s,\pi'(s)\bigr)\;\ge\;v_\pi(s)\quad\text{for all } s.
+\]
+Then $\pi'$ is at least as good as $\pi$: $v_{\pi'}(s)\ge v_\pi(s)$ for all $s$.
+\end{block}
+In words: if it is never worse to take the action of $\pi'$ \emph{once} and
+then continue with $\pi$, then it is never worse to follow $\pi'$ all the
+time.
+
+\medskip
+The \textbf{greedy policy} $\pi'(s)\in\arg\max_a q_\pi(s,a)$ satisfies the
+assumption, since $v_\pi(s)=\sum_a\pi(a\mid s)\,q_\pi(s,a)$ is an average of
+the action values, and a maximum is at least as large as an average.
+\end{frame}
+
+\begin{frame}{Why the policy improvement theorem holds}
+\small
+We apply the assumption $v_\pi(s)\le q_\pi(s,\pi'(s))$ again and again, each
+time one step further into the future:
+\begin{align*}
+ v_\pi(s)&\le q_\pi(s,\pi'(s))
+   =\E_{\pi'}\bigl[R_{t+1}+\gamma\,v_\pi(S_{t+1})\mid S_t=s\bigr]\\
+  &\le\E_{\pi'}\bigl[R_{t+1}+\gamma\,q_\pi(S_{t+1},\pi'(S_{t+1}))\mid S_t=s\bigr]
+   =\E_{\pi'}\bigl[R_{t+1}+\gamma R_{t+2}+\gamma^2v_\pi(S_{t+2})\mid S_t=s\bigr]\\
+  &\le\;\cdots\;\le\E_{\pi'}\bigl[R_{t+1}+\gamma R_{t+2}+\gamma^2R_{t+3}+\cdots\mid S_t=s\bigr]
+   =v_{\pi'}(s).
+\end{align*}
+\begin{itemize}
+  \item In the first line the first action is that of $\pi'$, and $\pi$ takes
+        over afterwards. In the second line the first two actions are those
+        of $\pi'$, and so on.
+  \item If the greedy policy is no better than $\pi$ anywhere, then
+        $v_\pi(s)=\max_aq_\pi(s,a)$ for all $s$. This is the Bellman
+        optimality equation: $\pi$ was already optimal.
+\end{itemize}
+\takeaway{Evaluate a policy, act greedily with respect to its values, and
+you have a policy which is at least as good. Repeat.}
+\end{frame}
+
+\begin{frame}{Generalized policy iteration}
+\small
+\centering
+\begin{tikzpicture}[>=Latex,font=\small,
+  box/.style={draw=dblue,rounded corners,fill=boxblue,minimum width=34mm,
+              minimum height=10mm,align=center}]
+\node[box] (p) {policy $\pi$};
+\node[box,right=50mm of p] (v) {values $v_\pi$ or $q_\pi$};
+\draw[->,thick] (p.north east) to[bend left=20]
+   node[above] {\textbf{evaluate}: solve the expectation equation} (v.north west);
+\draw[->,thick] (v.south west) to[bend left=20]
+   node[below] {\textbf{improve}: act greedily with respect to the values} (p.south east);
+\end{tikzpicture}
+
+\raggedright
+\medskip
+\begin{itemize}
+  \item Evaluation makes the values consistent with the policy. Improvement
+        makes the policy greedy with respect to the values. Each step
+        disturbs the other.
+  \item When neither changes anything, the values satisfy the Bellman
+        \emph{optimality} equation and the policy is optimal.
+  \item Neither step has to be carried to the end before the other begins.
+        Almost every method of the course is an instance of this loop:
+        \begin{itemize}
+          \item dynamic programming: both steps use the model;
+          \item Monte Carlo and temporal-difference methods: the evaluation
+                uses samples;
+          \item actor--critic methods (week 3): the two boxes are the two
+                outputs of a network.
+        \end{itemize}
+\end{itemize}
+\end{frame}
+
+%% =====================================================================
+\section{Dynamic programming}
+
+\begin{frame}{Dynamic programming: Bellman equations as update rules}
+\small
+Dynamic programming assumes that the model $p$ is known. It turns each
+Bellman equation into an iteration.
+\begin{block}{Iterative policy evaluation}
+\[
+  v_{k+1}(s)=\sum_{a}\pi(a\mid s)\sum_{s',r}p(s',r\mid s,a)\,
+  \bigl[r+\gamma\,v_k(s')\bigr]\quad\text{for all }s .
+\]
+\end{block}
+\begin{itemize}
+  \item Start from any $v_0$, for example $v_0=0$. One application of the
+        rule to all states is called a \textbf{sweep}.
+  \item Each sweep uses the model once for every state and action, and costs
+        much less than the solution of the linear system.
+  \item The old values $v_k(s')$ on the right are estimates. Updating an
+        estimate from other estimates is called \textbf{bootstrapping}.
+  \item After $k$ sweeps $v_k(s)$ is the expected return of the first $k$
+        steps from $s$ (for $v_0=0$).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Why iterative policy evaluation converges}
+\small
+Write the update as an operator, $v_{k+1}=T_\pi v_k$, with
+\[
+  (T_\pi v)(s)=\sum_{a}\pi(a\mid s)\sum_{s',r}p(s',r\mid s,a)\,
+  \bigl[r+\gamma\,v(s')\bigr].
+\]
+For two functions $u$ and $v$ the rewards cancel in the difference, and an
+average of numbers is no larger than the largest of them:
+\[
+  \max_s\bigl|(T_\pi u)(s)-(T_\pi v)(s)\bigr|
+  \;\le\;\gamma\,\max_{s}\bigl|u(s)-v(s)\bigr| .
+\]
+$T_\pi$ is a contraction with factor $\gamma$. Its only fixed point is
+$v_\pi$, and
+\[
+  \max_s|v_k(s)-v_\pi(s)|\;\le\;\gamma^k\,\max_s|v_0(s)-v_\pi(s)| .
+\]
+The same argument holds with a maximum over the actions in place of the
+average (a maximum is also non-expanding), so the optimality equation can be
+iterated in the same way. For $\gamma=1$ the argument needs that episodes
+end.
+\end{frame}
+
+\begin{frame}{Policy iteration and value iteration}
+\small
+\begin{columns}[T]
+\column{.48\textwidth}
+\begin{block}{Policy iteration}
+Repeat until the policy no longer changes:
+\begin{enumerate}
+  \item evaluate: compute $v_{\pi_k}$ (linear solve or many sweeps);
+  \item improve: $\pi_{k+1}(s)\in\arg\max_a q_{\pi_k}(s,a)$, with
+  \[q_{\pi_k}(s,a)=\sum_{s',r}p(s',r\mid s,a)\,[r+\gamma v_{\pi_k}(s')].\]
+\end{enumerate}
+\[\pi_0\to v_{\pi_0}\to\pi_1\to v_{\pi_1}\to\cdots\to\pi_*\]
+\end{block}
+\column{.48\textwidth}
+\begin{block}{Value iteration}
+Iterate the optimality equation:
+\[v_{k+1}(s)=\max_a\sum_{s',r}p(s',r\mid s,a)\,[r+\gamma v_k(s')].\]
+After convergence, read off the greedy policy.
+
+\smallskip
+One sweep of evaluation and the improvement in the same update.
+\end{block}
+\end{columns}
+\medskip
+\begin{itemize}
+  \item With finitely many states and actions there are finitely many
+        deterministic policies, and each step of policy iteration improves
+        strictly until the optimum: it ends after a finite number of steps.
+  \item Value iteration never stores a policy. It converges at the rate
+        $\gamma^k$, or faster.
+  \item Both need a sweep over \emph{all} states, and the model for
+        \emph{every} state and action.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{A grid world: evaluation, optimal values and convergence}
+\centering
+\includegraphics[width=\textwidth]{week2_gridworld.pdf}
+
+\raggedright\small
+A $5\times5$ grid with obstacles (black). A move costs $0.04$, entering the
+goal G pays $+1$, a move into a wall leaves the agent in place, $\gamma=0.95$.
+\begin{itemize}
+  \item \textbf{Left:} $v_\pi$ of the uniform random policy from the linear
+        system. Negative almost everywhere: the random walk pays for many
+        steps before it finds the goal.
+  \item \textbf{Middle:} $v_*$ and a greedy policy. Policy iteration needs
+        3 evaluations, starting from the random policy. From the lower left
+        corner the return is $0.457=0.95^7-0.04\sum_{k=0}^{6}0.95^k$: eight moves.
+  \item \textbf{Right:} iterative evaluation obeys the bound $\gamma^k$
+        (325 sweeps for $10^{-10}$). Value iteration is finished after 9 sweeps.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{The whole algorithm is a few lines once the model is an array}
+\footnotesize
+The model as arrays: \texttt{P[s, a, s']} holds $p(s'\mid s,a)$,
+\texttt{R[s, a]} holds $r(s,a)$ and \texttt{pi[s, a]} holds $\pi(a\mid s)$.
+\begin{lstlisting}
+def evaluate_policy_exact(P, R, pi, gamma=GAMMA):
+    """Solve the Bellman expectation equation v = r_pi + gamma P_pi v."""
+    r_pi = (pi * R).sum(axis=1)
+    P_pi = np.einsum("sa,sat->st", pi, P)
+    return np.linalg.solve(np.eye(len(r_pi)) - gamma * P_pi, r_pi)
+
+def greedy(P, R, v, gamma=GAMMA):
+    """The deterministic policy which is greedy with respect to v."""
+    q = R + gamma * P @ v
+    pi = np.zeros_like(R)
+    pi[np.arange(len(v)), q.argmax(axis=1)] = 1.0
+    return pi
+
+def value_iteration(P, R, gamma=GAMMA, tol=1e-6):
+    """v_{k+1}(s) = max_a [R(s,a) + gamma sum_s' P(s,a,s') v_k(s')]."""
+    v, history = np.zeros(R.shape[0]), []
+    while True:
+        history.append(v)
+        v_new = (R + gamma * P @ v).max(axis=1)
+        if np.abs(v_new - v).max() < tol:
+            return v_new, history + [v_new]
+        v = v_new
+\end{lstlisting}
+\texttt{R + gamma * P @ v} gives action values. Take row maxima for $v$ and argmax for actions.
+\end{frame}
+
+\begin{insight}[nine sweeps against hundreds]
+\question{On the grid world value iteration is finished after 9 sweeps, while
+the evaluation of the random policy needs more than 300 sweeps for ten
+digits. Both are contractions with the same factor $\gamma=0.95$. Why is
+one so much faster than the bound, and the other not?}
+\answer{A sweep moves information one step: after $k$ sweeps $v_k(s)$ knows
+about rewards at most $k$ moves away from $s$. The environment is
+deterministic, and under the optimal policy every free cell reaches the goal
+in at most 8 moves, after which nothing more happens. After 8 sweeps the
+values are exact, and the ninth sweep only confirms that nothing changes.
+
+Under the random policy there is no such limit. The walk can wander for any
+number of steps, so rewards arbitrarily far in the future contribute, each
+weighted by $\gamma^k$ times the probability that the walk is still going.
+The error then decays geometrically, a little faster than $\gamma^k$.
+The bound $\gamma^k$ is a worst case, and the structure of the problem (here:
+a short, deterministic way out) decides how pessimistic it is.}
+\end{insight}
+
+\begin{frame}{A stochastic model: the slippery FrozenLake}
+\small
+\begin{columns}[c]
+\column{.36\textwidth}
+\centering
+\begin{tabular}{|c|c|c|c|}
+\hline S & F & F & F\\
+\hline F & H & F & H\\
+\hline F & F & F & H\\
+\hline H & F & F & G\\
+\hline
+\end{tabular}
+
+\medskip
+states $0,\dots,15$, row by row
+\column{.6\textwidth}
+\begin{itemize}
+  \item Reaching G gives the reward 1 and ends the episode. A hole H ends it
+        with reward 0.
+  \item On the slippery lake the agent moves in the chosen direction with
+        probability $1/3$, and to each of the two perpendicular directions
+        with probability $1/3$.
+  \item An episode is cut after 100 steps.
+\end{itemize}
+\end{columns}
+\medskip
+Gymnasium stores the model as a list of outcomes for every state and
+action, the kernel $p(s',r\mid s,a)$ written out:
+\begin{center}
+\texttt{env.unwrapped.P[14][2] = [(1/3, 14, 0, False), (1/3, 15, 1, True),
+(1/3, 10, 0, False)]}
+\end{center}
+From state 14, ``right'' leads to the goal (state 15) only one time in
+three. With $\gamma=1$ the return of an episode is 1 or 0, so the value of a
+state is the \textbf{probability of reaching the goal} from it.
+\end{frame}
+
+\begin{frame}{A finite horizon: the Bellman equation becomes a backward recursion}
+\small
+With a limit of $H$ steps, the best action can depend on how many steps are
+left. Let $V_t(s)$ be the best expected return from state $s$ at time $t$.
+Then $V_H(s)=0$ and, backwards for $t=H-1,\dots,0$,
+\[
+  Q_t(s,a)=\sum_{s',r}p(s',r\mid s,a)\,\bigl[r+V_{t+1}(s')\bigr],\qquad
+  V_t(s)=\max_aQ_t(s,a),\qquad \pi_t(s)=\arg\max_aQ_t(s,a).
+\]
+\begin{itemize}
+  \item No iteration to convergence is needed: one pass from the end to the
+        start.
+  \item The policy $\pi_t(s)$ is a table with one row per time step. With a
+        finite horizon the time index is part of the state, as for the
+        oscillator.
+  \item This is the oldest form of dynamic programming (Bellman, 1950s):
+        solve the last decision first.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{FrozenLake by backward recursion}
+\centering
+\includegraphics[width=.9\textwidth]{week2_frozenlake.pdf}
+
+\raggedright\small
+\begin{itemize}
+  \item \textbf{Left:} with 100 steps left the goal is reached from the start
+        with probability $0.744$ (2000 simulated episodes: $0.742\pm0.010$).
+        The uniform random policy manages $0.014$.
+  \item The optimal moves look strange: at the start and in the cell below
+        it the agent walks \emph{into the wall}. On a slippery lake this is
+        the only move which can never end in the hole next to it.
+  \item \textbf{Middle:} with 4 steps left the policy is different. There is
+        no time for the safe detour, so the agent takes risks.
+  \item \textbf{Right:} more time helps, up to a limit of $0.82$. Even the best
+        policy cannot always avoid the holes.
+\end{itemize}
+\end{frame}
+
+%% =====================================================================
+\section{The oscillator solved by dynamic programming}
+
+\begin{frame}{Dynamic programming for the oscillator}
+\small
+For the oscillator we know the model: it is the function which advances
+$(x,v)$ by one step. The horizon is finite, $\gamma=1$, and the model is
+deterministic, so the sum over outcomes has a single term:
+\[
+  V_{80}(x,v)=0,\qquad
+  Q_t(x,v,f)=r(x,v,f)+V_{t+1}\bigl(x'(x,v,f),\,v'(x,v,f)\bigr),\qquad
+  V_t=\max_fQ_t .
+\]
+\textbf{One difficulty is new: the state is continuous.} We store $V_t$ on a
+grid of $321\times321$ points on $[-4,4]^2$ and interpolate bilinearly at
+the point $(x',v')$ where a step lands. Eighty backward steps take a few
+seconds.
+
+\medskip
+\takeaway{Dynamic programming needs the model for \emph{every} state, not
+only for the states an episode happens to visit. Here that is $321^2\times3$
+evaluations of one line of arithmetic per time step.}
+\end{frame}
+
+\begin{frame}{Is the grid fine enough? Two checks}
+\small
+The interpolation makes an error at every backward step. We check the result
+in two ways: by refining the grid, and by running the greedy policy in the
+true simulator, from the 256 test starts of week 1.
+\begin{center}
+\begin{tabular}{rcccc}
+\toprule
+grid points per direction & 81 & 161 & 321 & 641\\
+\midrule
+mean of $V_0$ on the test starts (from the table) & $-0.504$ & $-0.494$ & $-0.487$ & $-0.482$\\
+mean return of the greedy policy (simulated) & $-0.488$ & $-0.481$ & $-0.478$ & $-0.478$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item The first row is what the table \emph{claims}. It still moves in the
+        second digit: the interpolation error accumulates over 80 steps.
+  \item The second row is what the policy \emph{achieves}. No interpolation
+        enters a simulated episode, and it has converged to three digits.
+  \item A rough value table can give a good policy: the policy only needs to
+        know which of three numbers is the largest.
+\end{itemize}
+\takeaway{The grid policy has a mean return of about $-0.478$.}
+\end{frame}
+
+\begin{frame}{The optimal policy depends on the time which is left}
+\centering
+\includegraphics[width=\textwidth]{week2_oscillator_dp.pdf}
+
+\raggedright\small
+\begin{itemize}
+  \item \textbf{Left:} the grid estimate $V_0(x,v)$. The dashed box is the
+        region where episodes start.
+  \item \textbf{Early in the episode} the plane is divided by a switching
+        curve: push to the left above it, to the right below it, and use no
+        force only in a narrow band around the curve.
+  \item \textbf{Near the end} the band of zero force widens. A push costs
+        force now and pays back later, and later is running out. This is why
+        the time index is part of the state.
+  \item The answer to the question of week 1: from $(1,0)$ with 80 decisions
+        left, $Q_0=-0.565,\,-0.618,\,-0.716$ for $f=-2,0,+2$. Push inwards.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{How good are the policies of week 1? A ladder of references}
+\centering
+\includegraphics[width=\textwidth]{week2_oscillator_compare.pdf}
+
+\raggedright\small
+\begin{itemize}
+  \item From $(1.2,0.6)$ the grid controller pushes to the left for six
+        steps, to the right for seven, and is then silent but for one
+        correction: $G_0=-1.13$, against $-1.33$ for the feedback rule and
+        $-5.05$ without force.
+  \item The feedback rule of week 1 has a mean cost $44\%$ above the grid cost
+        ($0.689$ against $0.478$). Its gains were never tuned.
+  \item The green bar shows the archived week 3 proximal policy
+        optimization (PPO) run. After 120 batches the sampled policy
+        costs $0.557$ on average, $17\%$ above the grid cost. The course
+        introduction reported $0.563$ from an earlier run.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{What classical control theory adds: an exact bound}
+\small
+The dynamics are linear, $\bm{s}_{t+1}=\bm{A}\bm{s}_t+\bm{B}f_t$ with
+$\bm{s}=(x,v)$, and the cost of a step is quadratic,
+$\Delta t\,(\bm{s}_{t+1}^T\bm{W}\bm{s}_{t+1}+0.02f_t^2)$ with
+$\bm{W}=\mathrm{diag}(1,0.1)$. Then value functions are quadratic forms, and
+the Bellman recursion becomes a recursion for a $2\times2$ matrix.
+
+\medskip
+\textbf{If any real force were allowed} we have the linear--quadratic
+regulator (LQR): $V_t(\bm{s})=-\bm{s}^T\bm{P}_t\bm{s}$, and with
+$\bm{M}=\Delta t\,\bm{W}+\bm{P}_{t+1}$ the maximization over $f$ can be done
+by hand,
+\[
+  f_t=-\bm{K}_t\bm{s}_t,\qquad
+  \bm{K}_t=\frac{\bm{B}^T\bm{M}\bm{A}}{0.02\,\Delta t+\bm{B}^T\bm{M}\bm{B}},\qquad
+  \bm{P}_t=\bm{A}^T\bm{M}\bm{A}-\bm{K}_t^T\,\bm{B}^T\bm{M}\bm{A}.
+\]
+\begin{itemize}
+  \item The optimal force is a linear feedback, with gains which depend on
+        time: $\bm{K}_0=(4.84,\,3.27)$ at the start and
+        $\bm{K}_{79}=(0.42,\,0.51)$ for the last decision.
+  \item Mean return on the test starts: $-0.396$, with forces up to
+        $|f|\approx10$. No policy with three forces can do better: this is
+        an upper bound for everything we do with the oscillator.
+  \item Rounding $-\bm{K}_t\bm{s}_t$ to the nearest allowed force gives
+        $-0.504$: compared with $-0.478$ for the grid policy.
+\end{itemize}
+
+\end{frame}
+
+\begin{frame}{A second exact result: the value of the random policy}
+\small
+The same structure gives the value function of the \textbf{uniform random
+policy} without any grid. The force is drawn independently of the state,
+with
+\[
+  \E[f]=0,\qquad \E[f^2]=\tfrac13\,(4+0+4)=\tfrac83 .
+\]
+Insert $V_{t+1}(\bm{s}')=-(\bm{s}'^T\bm{P}_{t+1}\bm{s}'+c_{t+1})$ with
+$\bm{s}'=\bm{A}\bm{s}+\bm{B}f$ in the Bellman expectation equation and
+average over $f$. The term linear in $f$ vanishes, and
+\[
+  v_\pi(\bm{s},t)=-\bigl(\bm{s}^T\bm{P}_t\bm{s}+c_t\bigr),\qquad
+  \bm{P}_t=\bm{A}^T\bm{M}\bm{A},\qquad
+  c_t=c_{t+1}+\tfrac83\,\bigl(\bm{B}^T\bm{M}\bm{B}+0.02\,\Delta t\bigr),
+\]
+with $\bm{M}=\Delta t\,\bm{W}+\bm{P}_{t+1}$ and $\bm{P}_{80}=0$, $c_{80}=0$.
+\begin{itemize}
+  \item $\bm{s}^T\bm{P}_t\bm{s}$ is the cost of the free oscillation which
+        starts in $\bm{s}$; $c_t$ is the cost of the random kicks and does
+        not depend on the state.
+  \item At $(x,v)=(1,0)$ with 80 decisions left: $v_\pi=-6.2496$.
+\end{itemize}
+\takeaway{An exact number is the best test of a method which estimates. We
+use this one below for Monte Carlo prediction.}
+\end{frame}
+
+\begin{frame}{How close is the grid policy to optimal?}
+\small
+Simulate the grid policy on the original dynamics. Its return is attainable.
+To bound the possible improvement, allow real forces after $m$ decisions.
+\[
+ U_m(s_0)=\max_{f_0,\ldots,f_{m-1}\in\{-2,0,2\}}
+ \left[\sum_{t=0}^{m-1}R_{t+1}-s_m^{\mathsf T}P_m s_m\right].
+\]
+The regulator solves the remaining $80-m$ steps. Each extra discrete
+decision restricts the set of possible controls.
+\begin{center}
+\begin{tabular}{lrrrr}
+\toprule
+Discrete decisions $m$ & 0 & 1 & 4 & 8\\
+Mean upper bound & $-0.39556$ & $-0.42329$ & $-0.45590$ & $-0.46131$\\
+\bottomrule
+\end{tabular}
+\end{center}
+The finest grid earns $-0.4781$. On these 256 starts the best possible
+improvement is less than $0.017$. Why does the calculation become
+expensive as $m$ grows?
+\end{frame}
+
+\begin{insight}[why go beyond dynamic programming?]
+\question{Dynamic programming has given us the grid policy for the
+oscillator in a few seconds, and classical control theory an exact bound.
+Why does the course not end here? Name the two things we used which we
+will not have in most problems.}
+\answer{\textbf{The model.} Every backward step evaluated $x'(x,v,f)$ and the
+reward for all states and all forces. For a laboratory experiment, or for an
+expensive simulation, we can only try an action and see what happens.
+
+\textbf{A table over the state space.} Two variables with 321 grid points each
+are $10^5$ numbers. A molecule with 30 coordinates would need $321^{30}$:
+the curse of dimensionality. And the linear--quadratic shortcut disappears as
+soon as the dynamics are nonlinear or the forces are bounded.
+
+The rest of today removes the first assumption: Monte Carlo methods learn
+from sampled episodes. Week 3 removes the second: a neural network replaces
+the table. What we keep from today is the reference. Whenever a problem is
+small enough, solve it exactly first, so that you know what a learning
+method should have found.}
+\end{insight}
+
+%% =====================================================================
+\section{Monte Carlo learning}
+
+\begin{frame}{From exact expectations to sampled experience}
+\small
+In dynamic programming every update contains an exact expectation,
+\[
+  \sum_{s'\in\cS}\sum_{r\in\cR}p(s',r\mid s,a)\,(\cdots).
+\]
+Without the model the agent only sees samples. A sampled episode
+\[
+  S_0,A_0,R_1,\;S_1,A_1,R_2,\;\dots,\;S_{T-1},A_{T-1},R_T
+\]
+tells us what happened after each action, once. It does not reveal the
+kernel.
+
+\medskip
+\begin{block}{Monte Carlo prediction}
+Fix a policy $\pi$ and generate episodes with it. If the state $s$ was
+visited $N(s)$ times, with observed returns $G^{(1)}(s),\dots,G^{(N(s))}(s)$
+after the visits, estimate
+\[
+  V(s)=\frac{1}{N(s)}\sum_{i=1}^{N(s)}G^{(i)}(s)\;\approx\;
+  v_\pi(s)=\E_\pi[G_t\mid S_t=s].
+\]
+\end{block}
+An expectation is replaced by a sample average. The law of large numbers
+says that the average converges to $v_\pi(s)$, provided $s$ is visited often
+enough.
+\end{frame}
+
+\begin{frame}{Monte Carlo prediction of one value of the oscillator}
+\centering
+\includegraphics[width=.92\textwidth]{week2_mc_oscillator.pdf}
+
+\raggedright\small
+The uniform random policy from $(x,v)=(1,0)$. Exact value: $-6.2496$.
+\begin{center}
+\begin{tabular}{rccccc}
+episodes $N$ & 10 & 100 & 1000 & 10\,000 & 100\,000\\
+\midrule
+$V_N$ & $-4.58$ & $-5.86$ & $-6.29$ & $-6.276$ & $-6.230$\\
+standard error $\sigma/\sqrt{N}$ & $0.99$ & $0.41$ & $0.12$ & $0.039$ & $0.012$
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item The return of a single episode has a standard deviation
+        $\sigma=3.86$, more than half of the value itself.
+  \item The error falls as $\sigma/\sqrt{N}$: one more digit costs a hundred
+        times more episodes. Always report the standard error.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{First-visit and every-visit Monte Carlo}
+\small
+A state can occur several times in one episode.
+\begin{description}
+  \item[First-visit] use the return only after the first occurrence of $s$ in
+        an episode. The returns are then independent between episodes.
+  \item[Every-visit] use the return after every occurrence. More returns per
+        episode, but returns from the same episode are correlated.
+\end{description}
+Both converge to $v_\pi$. On the slippery FrozenLake with the random policy
+(exact $v_\pi(\mathrm{S})=0.0139$):
+\begin{center}
+\begin{tabular}{rlccc}
+\toprule
+episodes & & $V(\mathrm{S})$ & largest error over the states & returns used\\
+\midrule
+1000 & first-visit & $0.0190$ & $0.141$ & 3266\\
+1000 & every-visit & $0.0163$ & $0.100$ & 7611\\
+10\,000 & first-visit & $0.0143$ & $0.014$ & 32\,498\\
+10\,000 & every-visit & $0.0152$ & $0.012$ & 75\,936\\
+\bottomrule
+\end{tabular}
+\end{center}
+Every-visit uses more than twice as many returns from the same episodes.
+With many episodes the two agree.
+\end{frame}
+
+\begin{frame}{The incremental average: a form we will meet again}
+\small
+The average does not have to be recomputed when a new return arrives. With
+the $n$-th return $G_n$,
+\[
+  V_n=\frac1n\sum_{i=1}^{n}G_i
+     =\frac1n\Bigl[G_n+(n-1)\,V_{n-1}\Bigr]
+     =V_{n-1}+\frac1n\,\bigl[G_n-V_{n-1}\bigr].
+\]
+More generally, with a step size $\alpha$,
+\[
+  V\leftarrow V+\alpha\,\bigl[\,\text{target}-V\,\bigr].
+\]
+\begin{itemize}
+  \item $\alpha=1/n$ gives the sample average: all returns count the same.
+  \item A constant $\alpha$ gives more weight to recent returns. This is what
+        we want when the policy, and with it the target, keeps changing.
+  \item You know the form from gradient descent: for the cost
+        $\tfrac12(\text{target}-V)^2$ the update is one gradient step with
+        learning rate $\alpha$.
+\end{itemize}
+\takeaway{New estimate $=$ old estimate $+$ step size $\times$ error. This
+form returns in every learning rule of the course; the methods differ in the
+target.}
+\end{frame}
+
+\begin{frame}{Monte Carlo control: action values and exploration}
+\small
+To improve a policy from $v_\pi$ we needed the model (to look one step
+ahead). Without a model we estimate \textbf{action values} instead,
+\[
+  Q(s,a)\leftarrow Q(s,a)+\frac{1}{N(s,a)}\,\bigl[G-Q(s,a)\bigr],
+\]
+because the greedy step $\arg\max_aQ(s,a)$ needs nothing else.
+
+\medskip
+\textbf{The catch.} A policy which is always greedy with respect to its
+present estimates stops trying the other actions, and their values are never
+corrected. Control from samples needs \textbf{exploration}.
+\begin{block}{$\varepsilon$-greedy policy}
+\[
+  \pi(a\mid s)=
+  \begin{cases}
+   1-\varepsilon+\varepsilon/|\cA(s)|, & a=\arg\max_bQ(s,b),\\[2pt]
+   \varepsilon/|\cA(s)|, & \text{otherwise.}
+  \end{cases}
+\]
+\end{block}
+\textbf{On-policy Monte Carlo control} is generalized policy iteration with
+samples: generate an episode with the $\varepsilon$-greedy policy, compute
+the returns, update $Q$ for the visited pairs, make the policy
+$\varepsilon$-greedy with respect to the new $Q$, and repeat.
+\end{frame}
+
+\begin{frame}[fragile]{Blackjack: a problem made for Monte Carlo}
+\small
+\begin{columns}[T]
+\column{.44\textwidth}
+\begin{itemize}
+  \item Every game ends, and the reward comes at the end: $+1$ win, $0$
+        draw, $-1$ loss. With $\gamma=1$ this final reward is the return of
+        every state--action pair of the game.
+  \item State: (sum of the player, card the dealer shows, usable ace).
+        Actions: 0 = stick, 1 = hit.
+  \item The transition probabilities are awkward to write down, but games
+        are trivial to simulate.
+\end{itemize}
+\column{.54\textwidth}
+\begin{lstlisting}
+while not done:                      # one complete game
+    state = observation_to_state(observation)
+    action = int(rng.random() < policy[state][1])
+    visited.append((state, action))
+    observation, reward, terminated, truncated, _ = \
+        env.step(action)
+    done = terminated or truncated
+g = reward                           # the return of the game
+for state, action in visited:
+    count[state][action] += 1.0
+    q[state][action] += (g - q[state][action]) \
+                        / count[state][action]
+    best = np.argmax(q[state])       # epsilon-greedy
+    policy[state] = epsilon / 2.0
+    policy[state][best] += 1.0 - epsilon
+\end{lstlisting}
+\end{columns}
+\medskip
+The model appears nowhere in this loop. The environment is only asked to
+play.
+\end{frame}
+
+\begin{frame}{Blackjack after 500\,000 games}
+\centering
+\includegraphics[width=\textwidth]{week2_blackjack.pdf}
+
+\raggedright\small
+The greedy policy from the learned $Q$ ($\varepsilon=0.1$ during learning),
+and its value $\max_aQ(s,a)$. Played greedily for 100\,000 new games:
+\begin{center}
+\begin{tabular}{lcccc}
+\toprule
+ & mean reward & win & draw & loss\\
+\midrule
+Monte Carlo control, greedy & $-0.049$ & $0.432$ & $0.086$ & $0.482$\\
+stick only on 20 or 21 & $-0.346$ & $0.300$ & $0.054$ & $0.646$\\
+random & $-0.392$ & $0.284$ & $0.040$ & $0.676$\\
+\bottomrule
+\end{tabular}
+\end{center}
+The structure is the one a player knows: stick from 17, and from 12 or 13
+when the dealer shows a weak card. With a usable ace the table is ragged:
+those states are rare (a few hundred visits each), and rarely visited
+states have poorly estimated values.
+\end{frame}
+
+\begin{insight}[whose values did we learn?]
+\question{After the 500\,000 games the table says, for a sum of 16 against a
+dealer showing 10 and no usable ace: $Q(\text{stick})=-0.581$ and
+$Q(\text{hit})=-0.614$. These are averages of returns of games which were
+played with the $\varepsilon$-greedy policy. Of which policy are they the
+action values? Does it matter for the decision between stick and hit?}
+\answer{They estimate $q_\pi$ for the \emph{$\varepsilon$-greedy} policy
+which generated the games, not for the greedy policy we play afterwards and
+not $q_*$. This is what on-policy means. The difference is not symmetric:
+after sticking the game is over, so $Q(\text{stick})$ is unaffected by
+exploration. After hitting the player may have to decide again, and with
+probability $\varepsilon/2$ per decision the exploring policy does the wrong
+thing. The value of hitting is therefore biased downwards. Here the two
+actions are nearly equally good, and such a bias can decide which one the
+table prefers.
+
+The ways out: let $\varepsilon$ decrease during learning, or learn about one
+policy from games played by another (off-policy learning, with Q-learning in
+week 4).}
+\end{insight}
+
+\begin{frame}{The limits of Monte Carlo, and what comes next}
+\small
+Monte Carlo methods need no model, but
+\begin{itemize}
+  \item the update has to wait until the episode has ended;
+  \item returns of complete episodes have a large variance ($\sigma=3.86$ for
+        the oscillator);
+  \item rarely visited states and actions are poorly estimated;
+  \item a continuing task has no final return at all.
+\end{itemize}
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Method & Target of the update & \\
+\midrule
+Monte Carlo & $G_t$ & complete return\\
+TD prediction & $R_{t+1}+\gamma V(S_{t+1})$ & one step, then the estimate\\
+SARSA & $R_{t+1}+\gamma Q(S_{t+1},A_{t+1})$ & on-policy control\\
+Q-learning & $R_{t+1}+\gamma\max_{a'}Q(S_{t+1},a')$ & off-policy control\\
+\bottomrule
+\end{tabular}
+\end{center}
+Temporal-difference methods (week 4) replace the complete return by one
+reward plus the present estimate of what follows: the Bellman equation used
+on samples.
+
+\medskip
+\textbf{Next week we stay with complete returns} and remove the table
+instead. A network with the three forces as outputs is the policy, and the
+returns $G_t$ of sampled episodes tell us in which direction to change its
+weights.
+\end{frame}
+
+\begin{frame}{Summary of week 2}
+\small
+\begin{itemize}
+  \item \textbf{Bellman equations:} $v_\pi$ and $q_\pi$ satisfy linear
+        self-consistency relations; $v_*$ and $q_*$ satisfy the same
+        relations with a maximum over actions in place of the average.
+  \item \textbf{Policy improvement:} acting greedily with respect to $q_\pi$
+        never makes a policy worse. Evaluation and improvement in turn is
+        generalized policy iteration.
+  \item \textbf{Dynamic programming:} with a known model the Bellman
+        equations are update rules which contract with the factor $\gamma$;
+        with a finite horizon they are one backward recursion, and the
+        policy depends on time.
+  \item \textbf{The oscillator:} the grid policy has a mean
+        return of $-0.478$; the bound for arbitrary forces is $-0.396$; the
+        policies of week 1 are at $-0.69$, $-2.76$ and $-6.22$.
+  \item \textbf{Monte Carlo:} values are averages of sampled returns, with
+        an error $\sigma/\sqrt{N}$; control needs action values and
+        exploration, and on-policy methods learn the values of the exploring
+        policy.
+\end{itemize}
+\begin{center}
+\begin{tabular}{rcl}
+known model & $\Rightarrow$ & dynamic programming\\
+sampled episodes & $\Rightarrow$ & Monte Carlo learning\\
+sampled transitions & $\Rightarrow$ & temporal-difference learning (week 4)
+\end{tabular}
+\end{center}
+\end{frame}
+
+\begin{frame}{Computer lab Friday January 29, and next week}
+\small
+\textbf{In the lab} (\texttt{week2.ipynb}):
+\begin{itemize}
+  \item Exercise 1: derive the Bellman expectation equation for $q_\pi$, and
+        show that the greedy policy satisfies the assumption of the policy
+        improvement theorem.
+  \item Exercise 2: on the grid world, make the moves slippery and repeat
+        policy and value iteration. How do the values, the policy and the
+        number of sweeps change?
+  \item Exercise 3: the oscillator by dynamic programming. Change the weight
+        of the force in the reward and see how the switching curve moves.
+        Then allow five forces, $\{-2,-1,0,1,2\}$: how close to the bound
+        $-0.396$ do you get?
+  \item Exercise 4: Monte Carlo prediction for the feedback rule of week 1,
+        with starting points drawn at random. How many episodes do you need
+        to tell it apart from the grid policy?
+  \item Exercise 5: Blackjack with a decreasing $\varepsilon$. Does the
+        decision for 16 against 10 change?
+\end{itemize}
+\textbf{Reading:} Sutton and Barto, chapters 3 to 5; the compendium;
+Lecture 2 of the lecture slides.
+
+\medskip
+\textbf{Next week:} a neural network as policy, the policy gradient, and
+proximal policy optimization for the oscillator.
+\end{frame}
+
+\end{document}

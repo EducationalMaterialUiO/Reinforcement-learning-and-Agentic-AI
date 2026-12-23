@@ -14,8 +14,8 @@ state changes the estimate at the others.  Three feature maps:
     table       one feature per cell of an 11 x 11 x 8 grid: the table of
                 week 4 as a special case
 
-For linear features the limits of the learning methods are solutions of
-linear systems, and we can compute them without any step size:
+For a fixed data set three reference solutions follow from linear systems
+without choosing a step size. The online demo uses normalized steps.
 
     best fit         least squares against the exact v_pi (week 2)
     Monte Carlo      least squares against the sampled returns G_t
@@ -124,7 +124,9 @@ def solve(A, b, ridge=1e-8):
 def normal_equations(features, d, gamma=1.0, chunk=20_000):
     """The sums over all transitions which the three solutions need, built
     up in chunks so that the feature matrix is never held in memory:
-    phi^T phi, phi^T v_pi, phi^T G, phi^T (phi - gamma phi'), phi^T R."""
+    phi^T phi, phi^T v_pi, phi^T G, phi^T (phi - gamma phi'), phi^T R.
+    gamma affects only the TD system. Use gamma=1 for comparison with the
+    undiscounted exact values and returns used here."""
     sums = None
     for start in range(0, len(d["x"]), chunk):
         c = {key: a[start:start + chunk] for key, a in d.items()}
@@ -161,8 +163,10 @@ def limits(name, n_episodes, seed=0):
 def signed_errors(name="table", n_episodes=4000, seed=0, period=10):
     """Mean error (estimate minus exact value) on the test states of the
     Monte Carlo solution and of the TD fixed point, for all states and for
-    the states at the first, the fifth and the last time step of a time bin
-    of the table (10 steps)."""
+    the first, lower middle and last step of a time bin. For period=10
+    these are the first, fifth and tenth steps."""
+    if not 1 <= period <= HORIZON:
+        raise ValueError("period must be between 1 and HORIZON")
     features = FEATURES[name]
     gram, _, b_returns, A_td, b_td = normal_equations(
         features, random_episodes(n_episodes, seed))
@@ -172,7 +176,7 @@ def signed_errors(name="table", n_episodes=4000, seed=0, period=10):
     for key, w in (("mc", solve(gram, b_returns)), ("td", solve(A_td, b_td))):
         error = phi @ w - exact
         out[key] = [float(error.mean())] + [float(error[position == k].mean())
-                                            for k in (0, 4, period - 1)]
+                                            for k in (0, (period - 1) // 2, period - 1)]
     return out
 
 
@@ -182,7 +186,12 @@ def sgd_prediction(name="rbf", target="td", alpha=0.1, decay=None, n_episodes=20
     """Stochastic semi-gradient learning, one update per transition, episode
     after episode.  The step size is alpha, or alpha / (1 + k / decay) in
     episode k if `decay` is given.  Returns the RMS error on the test states
-    after every `record` episodes."""
+    after every `record` episodes.
+    Dividing by phi.T @ phi makes the change in the current prediction
+    step_size * (y - phi.T @ w). This reweights the samples relative to
+    the unnormalized equations used by limits()."""
+    if target not in ("mc", "td"):
+        raise ValueError("target must be 'mc' or 'td'")
     features = FEATURES[name]
     states = test_states()
     exact = exact_value(*states)
@@ -221,7 +230,7 @@ if __name__ == "__main__":
     states = test_states()
     exact = exact_value(*states)
     print(f"v_pi on the test states: mean {exact.mean():.3f}, std {exact.std():.3f}")
-    print("RMS error on the test states of the three limits (no step size):")
+    print("RMS error on the test states of the three batch solutions:")
     print(f"  {'features':10s} {'d':>4s} {'episodes':>9s} {'best fit':>9s}"
           f" {'Monte Carlo':>12s} {'TD fixed point':>15s}")
     for name in FEATURES:

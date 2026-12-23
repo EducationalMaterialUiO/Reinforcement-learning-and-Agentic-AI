@@ -14,7 +14,7 @@ a weight vector a of its own for each family.  Nobody is told B.
     adaptation    a new family with a few measurements: fit only four
                   weights on the pretrained features, with error bars
     from scratch  the same few measurements, a regression on all 30 inputs
-    oracle        the adaptation with the true B: the best one can hope for
+    oracle        the adaptation with the true B: nonlinear features known
 
 Three experiments: how many measurements the pretrained model saves; what
 its error bars are worth when the new materials differ from those in the
@@ -46,6 +46,8 @@ def pretrain(B, families=300, samples=60, seed=1):
     """One regression per family; the top singular vectors of all the
     regression vectors estimate the shared subspace.  Returns the estimate
     [K, D] and the share of B which lies in it (1: all of it)."""
+    if families < K or samples < 1:
+        raise ValueError("need at least K families and a positive sample count")
     rng = np.random.default_rng(seed)
     W = []
     for _ in range(families):
@@ -57,13 +59,16 @@ def pretrain(B, families=300, samples=60, seed=1):
 
 
 def fit_head(features, y, prior=10.0):
-    """Bayesian linear regression on a few features: mean, covariance of
-    the weights, and the noise variance estimated from the residuals."""
+    """Ridge estimate with plug-in predictive uncertainty. The Gaussian
+    prior covariance is prior * variance * I. The residual estimate of
+    variance for this regularized fit is approximate."""
     k = features.shape[1]
+    if prior <= 0 or len(y) <= k:
+        raise ValueError("need positive prior scale and more observations than features")
     A = features.T @ features + np.eye(k) / prior
     mean = np.linalg.solve(A, features.T @ y)
     residual = y - features @ mean
-    variance = max(residual @ residual / max(len(y) - k, 1), 1e-6)
+    variance = max(residual @ residual / (len(y) - k), 1e-6)
     return mean, variance * np.linalg.inv(A), variance
 
 
@@ -121,6 +126,8 @@ def experiment_cascade(B, basis, candidates=5000, labels=20, simulated=100, top=
     a random choice, the model from scratch, the pretrained model, and the
     oracle."""
     rng = np.random.default_rng(seed)
+    if not (0 < top <= candidates and 0 < simulated <= candidates and runs > 0):
+        raise ValueError("check pool size, screening budget and run count")
     found = np.zeros(4)
     for _ in range(runs):
         a = rng.standard_normal(K)

@@ -1,0 +1,1129 @@
+%% FYS4425/9425, spring 2027.  Week 1, Wednesday January 20, 2027.
+%% Presentation of the course with a suggested structure for the semester,
+%% and the first lecture on reinforcement learning: from predictions to
+%% actions, the agent-environment loop, Markov decision processes, returns
+%% and value functions.  One example, a damped oscillator which is pushed by
+%% a controller, is followed through weeks 1-3.
+%% Sources (all in doc/BookML/FYS4425 of the MachineLearning repository):
+%%   LectureSlides/Lecture 1 - From Predictions to Actions.pdf   (formalism)
+%%   IntroSlides/main.tex, slides 1-24                           (oscillator)
+%%   Notebooks/week1.ipynb                       (grid world, three pathways)
+%% The figures week1_*.pdf are written by make_week1_figures.py; the same
+%% code is in week1.ipynb.  Every number quoted here is printed by
+%% oscillator.py, make_week1_figures.py or (the preview of week 2)
+%% ../week2/dp_oscillator.py.
+%% Build:  pdflatex week1.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,decorations.pathmorphing}
+\graphicspath{{./}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+\newcommand{\takeaway}[1]{\begin{block}{}#1\end{block}}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\cS}{\mathcal{S}}
+\newcommand{\cA}{\mathcal{A}}
+\newcommand{\cR}{\mathcal{R}}
+\definecolor{boxblue}{RGB}{225,236,246}
+\definecolor{dblue}{RGB}{0,68,136}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 1: From Predictions to Actions}
+\subtitle{Presentation of the course, and the language of reinforcement
+  learning: agents, environments, Markov decision processes, returns and
+  value functions\\[3pt]
+  \small FYS4425/9425 Reinforcement Learning and AI Agents for the Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Wednesday January 20, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 1}
+\small
+\textbf{Lecture, Wednesday January 20 (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{The course:} what it is about, practicalities, teaching
+        material, a suggested structure for the semester, and the projects
+  \item \textbf{Why reinforcement learning:} decisions with consequences, and
+        how a neural network becomes a policy
+  \item \textbf{One example we keep for three weeks:} a damped oscillator
+        which is pushed by a controller
+  \item \textbf{The formal framework:} the agent--environment loop, the
+        transition--reward kernel, the Markov property, trajectories,
+        returns, the objective and the value functions
+  \item \textbf{The same framework in three fields:} quantum technology,
+        molecular dynamics, and robotics and control
+\end{itemize}
+\medskip
+\textbf{Computer lab, Friday January 22:} get the software running, work
+through the notebook of the week (\texttt{week1.ipynb}) and the exercises at
+its end, and discuss ideas for the projects.
+
+\medskip
+\textbf{Material of the week:} these slides, \texttt{week1.ipynb}, and the
+programs \texttt{oscillator.py}, \texttt{gridworld.py} and
+\texttt{pathways.py}.
+\end{frame}
+
+%% =====================================================================
+\section{The course}
+
+\begin{frame}{What this course is about}
+\small
+Many problems in the physical sciences are not about predicting a quantity.
+They are about choosing a \emph{sequence of decisions}, each of which changes
+what can be done and observed next: which pulse to apply to a qubit, where to
+sample a molecular configuration space, which simulation or measurement to
+run next.
+
+\medskip
+\textbf{The first part of the course is reinforcement learning (RL):}
+\begin{itemize}
+  \item Markov decision processes, value functions and the Bellman equations
+  \item value-based methods, policy-gradient methods and actor--critic methods,
+        with neural networks as function approximators
+  \item Bayesian and model-based reinforcement learning
+  \item applications in quantum technology, molecular dynamics and control
+\end{itemize}
+\textbf{The second part is AI agents:} systems built around language models
+which work with simulations, data and scientific software, use tools and
+memory, and have to be designed, evaluated and used responsibly.
+
+\medskip
+Throughout we emphasize physical principles, the design of the reward, and
+reproducibility, and we compare with established numerical methods.
+\end{frame}
+
+\begin{frame}{What you should be able to do after the course}
+\small
+From the course description
+(\url{https://www.uio.no/studier/emner/matnat/fys/FYS4425/}):
+\begin{itemize}
+  \item formulate problems from the physical sciences as Markov decision
+        processes
+  \item implement and evaluate reinforcement-learning algorithms
+  \item design reward functions which respect physical principles
+  \item build AI agents for problems which need several steps
+  \item run reproducible reinforcement-learning workflows, also on
+        high-performance computing systems
+  \item assess robustness and limitations against established numerical
+        methods
+\end{itemize}
+\medskip
+\textbf{What we assume:} neural networks, backpropagation and gradient descent
+at the level of FYS-STK4155, programming in Python, and basic probability.
+We do not assume that you have seen reinforcement learning before.
+\end{frame}
+
+\begin{frame}{Practicalities}
+\small
+\begin{itemize}
+  \item \textbf{Lectures:} Wednesdays 14:15--16:00, seminar room Ø434,
+        Physics building. First lecture January 20, last lecture May 19.
+        No lecture on March 24 (Easter).
+  \item \textbf{Computer lab:} Fridays 10:15--12:00, same room. First lab
+        January 22, last lab May 21. No lab on March 26 (Good Friday).
+  \item \textbf{Assessment:} two projects, each counts 50\% of the final
+        grade. There is no final exam.
+  \item \textbf{Project 1:} deep and Bayesian reinforcement learning for a
+        variational Monte Carlo calculation, deadline March 31.
+        \textbf{Project 2} is announced later.
+  \item \textbf{FYS4425 and FYS9425:} the same lectures and labs; FYS9425 is
+        the PhD version of the course.
+  \item \textbf{Large language models} may be used in the projects. How you
+        declare the use is described in the guidelines in the repository.
+  \item \textbf{All material:}
+        {\footnotesize\url{https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI}}
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Teaching material and literature}
+\small
+\textbf{Every week} we provide slides, a Jupyter notebook with all codes and
+figures of the lecture and the exercises for the lab, and the programs as
+plain Python files.
+
+\medskip
+\textbf{Lecture material of the course:}
+\begin{itemize}
+  \item the lecture slides, Lectures 1--14, which the weekly material follows
+  \item an introduction which follows one example, a controlled oscillator,
+        from the problem to a trained network (weeks 1--3)
+  \item A.~S.~Alsvik and J.~Vestly, \emph{Introduction to Reinforcement
+        Learning} (the compendium of the course)
+\end{itemize}
+\textbf{Textbooks:}
+\begin{itemize}
+  \item R.~S.~Sutton and A.~G.~Barto, \emph{Reinforcement Learning: An
+        Introduction}, 2nd edition (2018)
+  \item Z.~Xiao, \emph{Reinforcement Learning: Theory and Python
+        Implementation}
+\end{itemize}
+\textbf{Software:} Python with NumPy and Matplotlib, Gymnasium for standard
+environments, and PyTorch from week 3.
+\end{frame}
+
+\begin{frame}{A suggested structure for the course, weeks 1--9}
+\footnotesize
+\begin{tabular}{@{}rlp{.58\textwidth}l@{}}
+\toprule
+Week & Lecture & Topic & Follows\\
+\midrule
+1 & Jan 20 & Presentation of the course. From predictions to actions:
+     agents, environments, Markov decision processes, returns and values
+   & Lecture 1\\
+2 & Jan 27 & Learning values and policies: Bellman equations, dynamic
+     programming and Monte Carlo learning & Lecture 2\\
+3 & Feb 3 & A neural network as policy: policy gradients and proximal
+     policy optimization for the oscillator; a first look at agents
+   & Introduction\\
+4 & Feb 10 & Monte Carlo and temporal-difference learning: SARSA and
+     Q-learning, and why tables break & Lecture 3\\
+5 & Feb 17 & Introduction to deep reinforcement learning: deep Q-networks,
+     policy gradients and actor--critic methods & Lecture 4\\
+6 & Feb 24 & Function approximation, with quantum state preparation as
+     application & Lecture 5\\
+7 & Mar 3 & Bayesian statistics and reinforcement learning I: priors,
+     posteriors and exploration & Lecture 6\\
+8 & Mar 10 & Bayesian reinforcement learning II: belief states and
+     uncertainty in deep reinforcement learning & Lecture 7\\
+9 & Mar 17 & Reinforcement learning for quantum applications: control,
+     feedback and error correction & Lecture 8\\
+\bottomrule
+\end{tabular}
+
+\medskip
+March 24 and 26: Easter, no teaching. Project 1 is due March 31.
+\end{frame}
+
+\begin{frame}{A suggested structure for the course, weeks 10--17}
+\footnotesize
+\begin{tabular}{@{}rlp{.58\textwidth}l@{}}
+\toprule
+Week & Lecture & Topic & Follows\\
+\midrule
+10 & Mar 31 & Other applications of reinforcement learning:
+      physics-informed models, molecules and robotics & Lecture 9\\
+11 & Apr 7 & Summary of reinforcement learning, and from reinforcement
+      learning to agentic AI & Lecture 10\\
+12 & Apr 14 & Introduction to agentic AI: language models, compound systems,
+      tools and memory & Lecture 11\\
+13 & Apr 21 & AI tools for scientific discovery: experiment design,
+      domain-specific foundation models and validation & Lecture 12\\
+14 & Apr 28 & Designing and building AI agents: architectures, tools,
+      multi-agent systems and evaluation & Lecture 13\\
+15 & May 5 & Reinforcement learning for language models, and one task for
+      three agents & \\
+16 & May 12 & Responsible agents and the agentic future; summary of the
+      course & Lecture 14\\
+17 & May 19 & Project 2: discussions and presentations & \\
+\bottomrule
+\end{tabular}
+
+\medskip
+\small
+The plan is adaptive. Weeks 1--10 are reinforcement learning, weeks 11--16
+are AI agents, and the Friday labs are used for the notebook of the week and,
+increasingly, for the projects.
+\end{frame}
+
+\begin{frame}{How the first three weeks fit together}
+\small
+We follow \textbf{one example} through the first three weeks: a mass on a
+spring which a controller may push to the left, push to the right, or leave
+alone, 80 times in a row.
+
+\medskip
+\begin{tabular}{@{}lp{.39\textwidth}p{.40\textwidth}@{}}
+\toprule
+ & The general theory & What we do with the oscillator\\
+\midrule
+Week 1 & The language: state, action, reward, policy, return, value
+       & Define the task, simulate it, and measure three policies written
+         by hand\\[3pt]
+Week 2 & Bellman equations, dynamic programming, Monte Carlo
+       & Compute the grid policy from the known model, and estimate
+         values from sampled episodes\\[3pt]
+Week 3 & A neural network as policy, policy gradients, proximal policy
+         optimization
+       & Train a network which has never seen the model, and compare it with
+         the answers of weeks 1 and 2\\
+\bottomrule
+\end{tabular}
+
+\medskip
+The example is deliberately simple: we can compute one step by hand, there
+are classical controllers to compare with, and we can bound the best
+attainable return. This is how we will judge every learning method in this course.
+\end{frame}
+
+\begin{frame}{Three pathways through the applications}
+\small
+The applications of the course are organized in three pathways. You may
+follow one of them in the projects.
+
+\medskip
+\begin{tabular}{@{}p{.21\textwidth}p{.34\textwidth}p{.36\textwidth}@{}}
+\toprule
+Pathway & What makes it hard & Typical decisions\\
+\midrule
+Quantum technology & \textbf{Uncertainty:} measurements are probabilistic,
+  disturb the system and reveal only part of the state
+  & Control pulses, gates, the next measurement, a correction after a
+    syndrome\\[3pt]
+Molecular dynamics & \textbf{Complexity:} enormous configuration spaces and
+  rare transitions
+  & Biasing forces, where to sample next, a temperature schedule\\[3pt]
+Robotics and control & \textbf{Real-time dynamics:} the system moves and is
+  disturbed while we decide
+  & Torques, motor commands, set points\\
+\bottomrule
+\end{tabular}
+
+\medskip
+Later in the course the decisions are also those of an \textbf{AI agent}:
+which tool to call, which simulation to run, when to stop and report.
+\end{frame}
+
+%% =====================================================================
+\section{Why reinforcement learning}
+
+\begin{frame}{Reinforcement learning in one sentence}
+\small
+\begin{block}{Working definition}
+Reinforcement learning studies how an \textbf{agent} can learn a
+\textbf{policy} for choosing actions through interaction with an
+\textbf{environment}, so as to obtain a large accumulated \textbf{reward}.
+\end{block}
+The basic loop is
+\[
+  S_t \;\longrightarrow\; A_t \;\longrightarrow\; (R_{t+1},\,S_{t+1}).
+\]
+The agent sees a state $S_t$, chooses an action $A_t$, and the environment
+answers with a reward $R_{t+1}$ and a new state $S_{t+1}$.
+
+\medskip
+The difficulty is not only to choose a good action now. It is to account for
+how that action changes the states and the rewards which come later.
+\end{frame}
+
+\begin{frame}{One-shot optimization and sequential decisions}
+\small
+\begin{columns}[T]
+\column{.47\textwidth}
+\begin{block}{One-shot optimization}
+\[ \bm{\theta}^\star \in \arg\min_{\bm{\theta}} L(\bm{\theta}) \]
+We choose the parameters once and evaluate the result. This is what we did
+in FYS-STK4155.
+\end{block}
+\column{.47\textwidth}
+\begin{block}{Sequential decisions}
+\[ A_0,\; A_1,\; A_2,\;\dots \]
+Each action changes the state in which the next action is chosen.
+\end{block}
+\end{columns}
+\medskip
+\textbf{Two things are new:}
+\begin{enumerate}
+  \item \textbf{Actions generate the future data.} Which states we get to see
+        depends on what we did. The data distribution depends on the policy.
+  \item \textbf{Consequences may be delayed.} An action with a poor immediate
+        reward may be what makes a large reward possible much later, and an
+        attractive action may destroy later possibilities.
+\end{enumerate}
+The quality of an action must be judged along a trajectory, not by its
+immediate effect.
+\end{frame}
+
+\begin{frame}{The fixed-data setting we come from}
+\small
+In supervised learning we are given a data set
+$\mathcal{D}=\{(\bm{x}_i,y_i)\}_{i=1}^{N}$ and a model $f_{\bm{\theta}}$, for
+example a feed-forward network
+\[
+  f_{\bm{\theta}}(\bm{x})=\bm{W}_L\,\sigma\bigl(\bm{W}_{L-1}\,\sigma(\cdots
+  \sigma(\bm{W}_1\bm{x}+\bm{b}_1)\cdots)+\bm{b}_{L-1}\bigr)+\bm{b}_L ,
+\]
+and we minimize
+\[
+  L(\bm{\theta})=\frac1N\sum_{i=1}^{N}\ell\bigl(f_{\bm{\theta}}(\bm{x}_i),y_i\bigr).
+\]
+\textbf{The structural assumption:} changing $\bm{\theta}$ changes the
+predictions and the loss. It does not change the inputs $\bm{x}_i$, the
+targets $y_i$, or the distribution they were drawn from.
+
+\medskip
+\takeaway{The data exist before the optimization begins. The model does not
+act on the process which generates the data.}
+\end{frame}
+
+\begin{frame}{When the output of the model becomes an action}
+\small
+Reinforcement learning begins when the output is used to \emph{act}. The
+model is then called a \textbf{policy}.
+\begin{columns}[T]
+\column{.47\textwidth}
+\begin{block}{Deterministic policy}
+\[ \pi:\cS\to\cA,\qquad A_t=\pi(S_t) \]
+The same state always gives the same action.
+\end{block}
+\column{.47\textwidth}
+\begin{block}{Stochastic policy}
+\[ \pi(a\mid s)=\mathrm{P}(A_t=a\mid S_t=s) \]
+For each state, a probability distribution over the actions.
+\end{block}
+\end{columns}
+\medskip
+A network can represent a stochastic policy over a finite set of actions in
+the way you know from classification: it outputs one score
+$z_{\bm{\theta}}(s,a)$ per action, and a softmax turns the scores into
+probabilities,
+\[
+  \pi_{\bm{\theta}}(a\mid s)=\frac{\exp z_{\bm{\theta}}(s,a)}
+  {\sum_{b\in\cA(s)}\exp z_{\bm{\theta}}(s,b)} .
+\]
+The difference is what happens next: the sampled action is applied, and it
+helps to determine the next input of the same network.
+\end{frame}
+
+\begin{frame}{What reinforcement learning is not}
+\small
+\begin{itemize}
+  \item \textbf{It is not ``a neural network with rewards''.} Neural networks
+        are optional. Weeks 1, 2 and 4 use tables.
+  \item \textbf{It is not identical to optimal control.} It is most useful
+        when the dynamics, the objective or their gradients are unavailable
+        or only partly known. When they are known, control theory is the
+        method to beat, and we will compare with it.
+  \item \textbf{It is not always model-free.} An agent may use a known model,
+        or learn one.
+  \item \textbf{It does not remove the need for physics.} The choice of the
+        state, the constraints, the symmetries and the reward often decide
+        whether learning is meaningful at all.
+  \item \textbf{It is not the same as an AI agent.} An agent built around a
+        language model observes a context, calls a tool and observes the
+        result,
+        \[ \text{context}_t\;\to\;\text{tool call}_t\;\to\;\text{observation}_{t+1}. \]
+        Most such agents are not trained with reinforcement learning, but
+        reinforcement learning gives the precise language for sequential
+        actions, feedback and long-term objectives.
+\end{itemize}
+\end{frame}
+
+\begin{insight}[learning to act from a data set]
+\question{An expert controls a system, and we record many pairs (state,
+action of the expert). We train a network by supervised learning to
+reproduce the action of the expert, with a small test error, and then let
+the network control the system. The structural assumption of the fixed-data
+setting was that the model does not act on the process which generates the
+data. What can go wrong?}
+\answer{The network is evaluated on states which the \emph{expert} visited.
+Once it controls the system, a small error brings it to a state slightly
+off the path of the expert, where it has less data and makes a larger error,
+which brings it further off. The errors compound along the trajectory,
+because the inputs of the network are now produced by its own outputs.
+A small test error on the recorded data therefore says little about the
+performance in closed loop. This is the first of the two differences: the
+policy determines the distribution of its own data.}
+\end{insight}
+
+%% =====================================================================
+\section{The running example}
+
+\begin{frame}{Our running example: a controller pushes a damped oscillator}
+\small
+\begin{columns}[c]
+\column{.46\textwidth}
+\centering
+\begin{tikzpicture}[scale=.85,>=Latex]
+\draw[thick] (0,0)--(0,1.6);
+\foreach \y in {0,.2,...,1.6}{\draw (-.15,\y-.1)--(0,\y);}
+\draw[decorate,decoration={coil,aspect=.4,segment length=4pt,amplitude=4pt},thick] (0,.9)--(2.3,.9);
+\draw[fill=boxblue,thick] (2.3,.45) rectangle (3.25,1.35);
+\node at (2.78,.9) {$m$};
+\draw[->,very thick,dblue] (3.25,.9)--(4.5,.9) node[midway,above] {$f_t$};
+\draw[->] (.3,-.2)--(4.5,-.2) node[right] {$x$};
+\end{tikzpicture}
+
+\medskip
+The spring and the damping are fixed.\\ The controller chooses the force.
+\column{.5\textwidth}
+\[ m\ddot x+b\dot x+kx=f. \]
+In dimensionless units, $m=k=1$ and $b=0.15$:
+\[ \dot x=v,\qquad \dot v=-x-0.15\,v+f. \]
+At each decision the controller chooses
+\[ f_t\in\{-2,\;0,\;+2\}. \]
+\end{columns}
+\medskip
+\textbf{The task:} bring the mass to rest near the origin, $(x,v)=(0,0)$,
+without using more force than needed. The force can change at every
+decision. This is feedback control, not a prescribed periodic drive.
+
+\medskip
+Without any force the oscillations die out slowly, with an envelope
+$e^{-0.075\,t}$.
+\end{frame}
+
+\begin{frame}{The environment is a simulator we can compute by hand}
+\small
+Time is divided into decision intervals of length $\Delta t=0.1$. An episode
+has $H=80$ decisions, $t=0,1,\dots,79$, and lasts $H\Delta t=8$ time units,
+about $1.27$ periods of the undamped oscillator.
+
+\medskip
+Given $(x_t,v_t)$ and the chosen force $f_t$, which is held constant during
+the interval:
+\begin{align*}
+ v_{t+1}&=v_t+\Delta t\,\bigl(-x_t-0.15\,v_t+f_t\bigr), && \text{new velocity},\\
+ x_{t+1}&=x_t+\Delta t\,v_{t+1}, && \text{new position (uses the new velocity)}.
+\end{align*}
+An episode starts from a random point,
+$x_0\sim\mathcal{U}[-1.5,1.5]$ and $v_0\sim\mathcal{U}[-1,1]$, and always
+runs for 80 decisions.
+
+\medskip
+\takeaway{These discrete equations \emph{define} the environment. Every
+controller in weeks 1--3 is tested on exactly this map, so differences
+between controllers are not differences in numerical accuracy.}
+\end{frame}
+
+\begin{frame}{The reward says what we mean by good control}
+\small
+\[
+  R_{t+1}=-\Delta t\,\Bigl[x_{t+1}^2+0.1\,v_{t+1}^2+0.02\,f_t^2\Bigr].
+\]
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Term & What it penalizes & What it encourages\\
+\midrule
+$x_{t+1}^2$ & displacement from the origin & a small position error\\
+$0.1\,v_{t+1}^2$ & remaining speed & settling, not only crossing the origin\\
+$0.02\,f_t^2$ & use of the actuator & no unnecessary forcing\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item All rewards are negative or zero: a reward of $-0.02$ is
+        \emph{better} than $-0.10$.
+  \item The factor $\Delta t$ makes the sum over an episode an approximation
+        to the integral $-\int_0^T[x^2+0.1v^2+0.02f^2]\,dt$, independent of
+        the step length.
+  \item The weights $1$, $0.1$ and $0.02$ are our choice. They are not
+        derived from Newton's law, and the cost is not the mechanical
+        energy. Other weights define another task.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{One decision worked out by hand}
+\small
+Start at $x_t=1$, $v_t=0$ and choose $f_t=-2$:
+\begin{align*}
+ \text{acceleration:}\quad & -1-0.15\cdot 0-2=-3,\\
+ \text{velocity:}\quad & v_{t+1}=0+0.1\cdot(-3)=-0.30,\\
+ \text{position:}\quad & x_{t+1}=1+0.1\cdot(-0.30)=0.97,\\
+ \text{reward:}\quad & R_{t+1}=-0.1\,\bigl[0.9409+0.009+0.08\bigr]=-0.10299.
+\end{align*}
+\begin{columns}[c]
+\column{.42\textwidth}
+\centering
+\begin{tabular}{rrrr}
+\toprule
+$f_t$ & $v_{t+1}$ & $x_{t+1}$ & $R_{t+1}$\\
+\midrule
+$-2$ & $-0.30$ & $0.97$ & $-0.10299$\\
+$0$ & $-0.10$ & $0.99$ & $-0.09811$\\
+$+2$ & $+0.10$ & $1.01$ & $-0.11011$\\
+\bottomrule
+\end{tabular}
+\column{.54\textwidth}
+With zero force the spring already pulls the mass inwards. The push inwards
+moves it further, but costs force and builds up speed.
+
+\medskip
+\textbf{Zero force has the best reward on this one step.}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Three policies written by hand}
+\small
+\begin{tabular}{@{}ll@{}}
+\textbf{Uniform random} & each of the three forces with probability $1/3$\\
+\textbf{No force} & always $f=0$\\
+\textbf{Quantized feedback} & the allowed force closest to $-2x-2v$
+\end{tabular}
+
+\centering
+\includegraphics[width=\textwidth]{week1_baselines.pdf}
+
+\raggedright
+One episode of each from $(x_0,v_0)=(1.2,0.6)$. The accumulated reward at the
+end is the number we care about: $-6.89$, $-5.05$ and $-1.33$. None of the
+policies has learned anything. The gains of the feedback rule are not tuned.
+\end{frame}
+
+\begin{insight}[the best first action]
+\question{From $(x,v)=(1,0)$ the force $f=0$ gives the best immediate reward
+($-0.098$, against $-0.103$ for $f=-2$ and $-0.110$ for $f=+2$). Is $f=0$
+therefore the best first action of an episode of 80 decisions?
+What would you need to know to decide?}
+\answer{The table cannot tell. What matters is the reward of the first step
+\emph{plus} everything which follows, and that depends on how we act
+afterwards. Next week we compute it from the model, assuming the best
+possible continuation:
+\begin{center}
+\begin{tabular}{rccc}
+first force & $-2$ & $0$ & $+2$\\
+immediate reward & $-0.103$ & $\mathbf{-0.098}$ & $-0.110$\\
+reward of all 80 steps, grid continuation & $\mathbf{-0.565}$ & $-0.618$ & $-0.716$
+\end{tabular}
+\end{center}
+The push inwards is best: it pays a little now and saves much later. With one
+decision left the two rows coincide and $f=0$ is best. The best action depends
+on the time which is left. The second row is an \emph{action value}, the
+object the rest of the lecture leads up to.}
+\end{insight}
+
+%% =====================================================================
+\section{The formal framework}
+
+\begin{frame}{The agent--environment loop}
+\small
+\centering
+\begin{tikzpicture}[>=Latex,font=\small,
+  box/.style={draw=dblue,rounded corners,fill=boxblue,minimum width=36mm,
+              minimum height=11mm,align=center}]
+\node[box] (p) {Agent\\policy $\pi$};
+\node[box,right=46mm of p] (e) {Environment\\kernel $p$};
+\draw[->,thick] (p.north east) to[bend left=18] node[above] {action $A_t$} (e.north west);
+\draw[->,thick] (e.south west) to[bend left=18]
+   node[below] {reward $R_{t+1}$, next state $S_{t+1}$} (p.south east);
+\end{tikzpicture}
+
+\raggedright
+\medskip
+The index convention $(S_t,A_t)\mapsto(R_{t+1},S_{t+1})$ follows the causal
+order:
+\begin{enumerate}
+  \item the state $S_t$ is available;
+  \item the policy chooses $A_t$, and the action is applied;
+  \item the environment returns $R_{t+1}$ and $S_{t+1}$.
+\end{enumerate}
+The reward carries the index $t+1$ because it is observed \emph{after} the
+action at time $t$.
+
+\medskip
+Capital letters are random variables, lower-case $s,a,r$ their values.
+For the oscillator: $A_t\in\{0,1,2\}$ is an index which selects the force
+$f_t\in\{-2,0,+2\}$, and the environment is the simulator together with the
+reward formula.
+\end{frame}
+
+\begin{frame}{Trajectories, episodes, and the three spaces}
+\small
+Repeated interaction generates a \textbf{trajectory}
+\[
+  S_0,A_0,R_1,\;S_1,A_1,R_2,\;S_2,A_2,R_3,\;\dots
+\]
+An \textbf{episode} is a trajectory which ends after a finite number of
+steps, $\tau=(s_0,a_0,r_1,s_1,\dots,a_{T-1},r_T,s_T)$. A \textbf{continuing
+task} has no natural end.
+
+\medskip
+We need three sets,
+\[
+  S_t\in\cS,\qquad A_t\in\cA,\qquad R_{t+1}\in\cR\subseteq\mathbb{R},
+\]
+\begin{description}
+  \item[State $S_t$] the information available when the action is chosen;
+  \item[Action $A_t$] the decision or intervention of the agent;
+  \item[Reward $R_{t+1}$] a number, the feedback produced after the action.
+\end{description}
+Not every action has to be possible in every state. We write
+$\cA(s)\subseteq\cA$ for the actions available in state $s$. Physical
+constraints enter here: actuator limits, forbidden gates, energy bounds,
+safety rules of an experiment.
+\end{frame}
+
+\begin{frame}{The environment: a transition--reward probability kernel}
+\small
+The answer of the environment is described by
+\[
+  p(s',r\mid s,a)=\mathrm{P}(S_{t+1}=s',\,R_{t+1}=r\mid S_t=s,\,A_t=a).
+\]
+For each admissible pair $(s,a)$ this is a probability distribution over the
+pairs $(s',r)$:
+\[
+  p(s',r\mid s,a)\ge 0,\qquad \sum_{s'\in\cS}\sum_{r\in\cR}p(s',r\mid s,a)=1.
+\]
+Two quantities we will use often are its marginals,
+\[
+  p(s'\mid s,a)=\sum_{r\in\cR}p(s',r\mid s,a),\qquad
+  r(s,a)=\sum_{s'\in\cS}\sum_{\rho\in\cR}\rho\;p(s',\rho\mid s,a).
+\]
+\textbf{The oscillator is deterministic:} given $(x_t,v_t)$ and $f_t$ there is
+exactly one $(x_{t+1},v_{t+1})$ and one reward, so the kernel puts
+probability one on that pair. Episodes still differ from each other, because
+the start is random and the policy may be random.
+
+\medskip
+\takeaway{The policy describes how the agent chooses. The kernel describes
+how the environment answers. Learning never changes the kernel.}
+\end{frame}
+
+\begin{frame}{The Markov property}
+\small
+Let the history up to time $t$ be $H_t=(S_0,A_0,R_1,\dots,S_t,A_t)$. The
+\textbf{Markov property} states that
+\[
+  \mathrm{P}(S_{t+1}=s',\,R_{t+1}=r\mid H_t)=p(s',r\mid S_t,A_t).
+\]
+Once the present state and action are known, the earlier history carries no
+additional information about the next step.
+
+\medskip
+With the Markov property, the sets $\cS$, $\cA$, $\cR$, the kernel $p$, the
+distribution $\mu_0$ of the initial state and (see below) a discount factor
+$\gamma$ define a \textbf{Markov decision process} (MDP).
+
+\medskip
+\textbf{This is not only a property of the physical system. It depends on
+what we call the state.} A useful state contains what is needed to predict
+the next transition:
+\begin{itemize}
+  \item position \emph{and} velocity, not the position alone;
+  \item an estimate of a quantum state, or the record of the measurements;
+  \item molecular coordinates with momenta, or well-chosen collective
+        variables;
+  \item joint angles, angular velocities and sensor readings of a robot.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{What should the state of the oscillator contain?}
+\centering
+\includegraphics[width=\textwidth]{week1_markov.pdf}
+
+\raggedright\small
+256 episodes without force. \textbf{Left:} from the position alone the next
+step cannot be predicted, the same $x_t$ is followed by many different
+$x_{t+1}$. \textbf{Middle:} with the velocity the prediction is exact.
+\textbf{Right:} the natural picture of an episode is a curve in the
+$(x,v)$ plane.
+
+\medskip
+There is one more ingredient. The episode ends after 80 decisions, and how
+many are left changes what the best action is (Pause and think 2). The state
+of the decision problem is therefore
+\[
+  S_t=(x_t,\,v_t,\,t).
+\]
+\end{frame}
+
+\begin{frame}{When the state is not fully observed}
+\small
+Often the agent does not get the state, only an \textbf{observation} of it:
+\begin{itemize}
+  \item a single quantum measurement does not reveal the wave function or the
+        density matrix, and it disturbs the state;
+  \item a robot has noisy sensors and does not see every variable of its
+        surroundings;
+  \item a molecular simulation is steered from a few collective variables of
+        a configuration with thousands of coordinates.
+\end{itemize}
+The agent then has to act on a summary of what it has observed so far. A poor
+summary can make a perfectly Markovian system look as if it had memory.
+
+\medskip
+\textbf{In weeks 1--5 we assume that the state is observed.} We return to
+partial observation with Bayesian reinforcement learning (weeks 7 and 8) and
+with quantum applications (week 9), where it cannot be avoided.
+
+\medskip
+\takeaway{The construction of the state is part of the problem, and in the
+physical sciences it is where much of the physics enters.}
+\end{frame}
+
+\begin{insight}[only the position is measured]
+\question{Suppose the controller of the oscillator is given only the
+position $x_t$ at each decision, without noise, and not the velocity. The
+position alone is not a Markov state, as the figure showed. Can you repair this
+without adding a sensor? And what changes if the measured positions are
+noisy?}
+\answer{Keep one more measurement. From the update
+$x_{t}=x_{t-1}+\Delta t\,v_{t}$ we get $v_t=(x_t-x_{t-1})/\Delta t$ exactly,
+so the pair $(x_t,x_{t-1})$ contains the same information as $(x_t,v_t)$ and
+is a Markov state. A short history can replace an unobserved variable.
+
+With noisy positions the difference of two measurements is a poor estimate of
+the velocity (the noise is divided by $\Delta t=0.1$). More of the history
+then helps, and the natural state is no longer a pair of numbers but what we
+\emph{believe} about $(x,v)$ given all measurements: a filter, or a posterior
+distribution. This is the belief state of weeks 7 and 8.}
+\end{insight}
+
+\begin{frame}{The policy and the environment together generate trajectories}
+\small
+Let the initial state be drawn from $\mu_0$, $\mu_0(s)=\mathrm{P}(S_0=s)$.
+For a finite trajectory $\tau=(s_0,a_0,r_1,s_1,\dots,a_{T-1},r_T,s_T)$ the
+Markov property and the chain rule of probabilities give
+\[
+  \mathrm{P}_\pi(\tau)=\mu_0(s_0)\prod_{t=0}^{T-1}
+  \underbrace{\pi(a_t\mid s_t)}_{\text{agent}}\;
+  \underbrace{p(s_{t+1},r_{t+1}\mid s_t,a_t)}_{\text{environment}} .
+\]
+\begin{itemize}
+  \item There are two sources of randomness, and they are separate factors:
+        the policy may randomize its choices, and the environment may answer
+        randomly to a fixed state and action.
+  \item Changing the policy changes the distribution over trajectories, even
+        though the kernel stays the same.
+  \item When we later differentiate $\log\mathrm{P}_{\pi_{\bm\theta}}(\tau)$
+        with respect to the parameters of a policy, the factors of the
+        environment drop out. This is why a policy can be improved without
+        knowing the model (week 3).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The return: one number for what follows}
+\small
+The immediate reward cannot tell whether an action was good (Pause and
+think 2). We judge an action by the rewards which follow it. The
+\textbf{return} from time $t$ is
+\[
+  G_t=R_{t+1}+\gamma R_{t+2}+\gamma^2R_{t+3}+\cdots
+     =\sum_{k=0}^{T-t-1}\gamma^k R_{t+k+1}
+\]
+for an episode which ends at time $T$ ($T=\infty$ for a continuing task).
+
+\medskip
+The \textbf{discount factor} $\gamma\in[0,1]$ sets the weight of the future:
+\begin{itemize}
+  \item $\gamma=0$: only the next reward counts;
+  \item $\gamma$ close to 1: rewards far ahead remain important;
+  \item for a continuing task, $\gamma<1$ keeps the sum finite.
+\end{itemize}
+For the oscillator the episode is short and every cost counts the same,
+so we use $\gamma=1$, and $G_0=\sum_{t=0}^{79}R_{t+1}$ is minus the
+accumulated cost of the episode.
+\end{frame}
+
+\begin{frame}{The recursion behind most of the course}
+\small
+The return satisfies
+\[
+  \boxed{\,G_t=R_{t+1}+\gamma\,G_{t+1}\,}
+\]
+since $\gamma G_{t+1}=\gamma R_{t+2}+\gamma^2R_{t+3}+\cdots$, and adding
+$R_{t+1}$ gives back $G_t$.
+
+\medskip
+\textbf{In practice we compute returns backwards.} An episode of three
+decisions with rewards $-0.10$, $-0.05$, $-0.02$ and $\gamma=1$:
+\begin{align*}
+ G_3&=0 && \text{the episode has ended},\\
+ G_2&=R_3+G_3=-0.02,\\
+ G_1&=R_2+G_2=-0.07,\\
+ G_0&=R_1+G_1=-0.17.
+\end{align*}
+\takeaway{The value now is the reward now plus the (discounted) value
+later. Next week this one line becomes the Bellman equations.}
+\end{frame}
+
+\begin{frame}{The objective of reinforcement learning}
+\small
+\[
+  J(\pi)=\E_\pi[G_0]=\E_\pi\Bigl[\sum_{t=0}^{T-1}\gamma^tR_{t+1}\Bigr],
+  \qquad \pi^\star\in\arg\max_\pi J(\pi),
+\]
+where the expectation is over trajectories generated by $\mu_0$, $\pi$ and
+$p$ together. From $N$ sampled episodes we estimate it by the average
+$\widehat J=\frac1N\sum_i G_0^{(i)}$.
+
+\centering
+\includegraphics[width=.78\textwidth]{week1_returns.pdf}
+
+\raggedright
+The three policies on the same 256 starting points: $\widehat J=-6.22$
+(random), $-2.76$ (no force) and $-0.69$ (feedback), with standard errors
+$0.29$, $0.12$ and $0.03$. The return of an episode depends strongly on where
+it starts (right), which is why we need more than one number per policy.
+\end{frame}
+
+\begin{frame}{Value functions}
+\small
+$J(\pi)$ is one number for a whole policy. To reason locally we ask what
+return to expect from a given state. For a fixed policy $\pi$:
+\begin{block}{State-value function}
+\[ v_\pi(s)=\E_\pi[G_t\mid S_t=s] \]
+the expected return when we start in $s$ and choose all actions with $\pi$.
+\end{block}
+\begin{block}{Action-value function}
+\[ q_\pi(s,a)=\E_\pi[G_t\mid S_t=s,\,A_t=a] \]
+the expected return when we first take the action $a$ in $s$ and follow
+$\pi$ afterwards.
+\end{block}
+The two are related by an average over the first action,
+\[
+  v_\pi(s)=\sum_{a\in\cA(s)}\pi(a\mid s)\,q_\pi(s,a),
+\]
+and $J(\pi)=\sum_s\mu_0(s)\,v_\pi(s)$ is the average of $v_\pi$ over the
+initial states.
+\end{frame}
+
+\begin{frame}{The value functions of two policies for the oscillator}
+\centering
+\includegraphics[width=.74\textwidth]{week1_values.pdf}
+
+\raggedright\small
+$v_\pi(x,v,t=0)$ over the region where episodes start. For a deterministic
+policy in a deterministic environment the expectation is a single episode:
+each of the $121\times81$ points is one simulated episode.
+\begin{itemize}
+  \item Without force the value is a quadratic form in $(x,v)$:
+        the cost is quadratic and the dynamics are linear.
+  \item With feedback the values are much higher (less negative), and the
+        contours are ragged because the force jumps between three values.
+  \item $v_\pi(1,0,0)=-2.53$ without force and $-0.70$ with feedback. The
+        grid estimate is $-0.56$ (week 2).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Why value functions matter}
+\small
+Rewards belong to single transitions. Value functions summarize long-term
+consequences, and they turn an objective defined on whole trajectories into
+quantities attached to states and to state--action pairs.
+
+\medskip
+They let us ask:
+\begin{itemize}
+  \item Which states are promising under the present policy?
+  \item Which action has the best long-term outcome in a given state?
+        If $q_\pi(s,a)>v_\pi(s)$, taking $a$ in $s$ is better than what $\pi$
+        does on average.
+  \item How can a policy be evaluated, and how can it be improved?
+\end{itemize}
+\medskip
+\textbf{The two questions of next week:}
+\begin{description}
+  \item[Prediction] given a policy, find $v_\pi$ or $q_\pi$.
+  \item[Control] find a policy which is as good as possible.
+\end{description}
+In week 3 the same two objects appear as the two outputs of one network: the
+\emph{actor} is a policy, the \emph{critic} is an estimate of $v_\pi$.
+\end{frame}
+
+%% =====================================================================
+\section{Environments in code, and three fields}
+
+\begin{frame}[fragile]{What an environment does: a grid world written by hand}
+\small
+\begin{columns}[c]
+\column{.50\textwidth}
+\begin{lstlisting}
+env = SimpleGridWorld()
+state = env.reset()               # start a new episode
+plan = [2, 2, 1, 1, 1, 2]         # right, right, down, ...
+for action in plan:
+    state, reward, terminated, truncated = \
+        env.step(action)          # one interaction step
+\end{lstlisting}
+\begin{description}
+  \item[State] the position on the grid
+  \item[Actions] left, down, right, up
+  \item[Reward] $+1$ at the goal G, $-1$ in a hole H, $-0.02$ per step
+  \item[Episode] ends at G, in a hole, or after 20 steps
+\end{description}
+\column{.47\textwidth}
+\includegraphics[width=\textwidth]{week1_gridworld.pdf}
+\end{columns}
+\medskip
+An environment needs two methods: \texttt{reset()} and
+\texttt{step(action)}. The uniform random policy reaches the goal in about
+1\% of its episodes, with a mean return of $-1.07$.
+\end{frame}
+
+\begin{frame}[fragile]{Gymnasium gives the same interface for standard environments}
+\small
+\begin{lstlisting}
+import gymnasium as gym
+
+env = gym.make("FrozenLake-v1", is_slippery=False)
+state, info = env.reset(seed=0)
+for action in [1, 1, 2, 1, 2, 2]:           # 0 left, 1 down, 2 right, 3 up
+    state, reward, terminated, truncated, info = env.step(action)
+\end{lstlisting}
+\begin{itemize}
+  \item \texttt{FrozenLake-v1} is a $4\times4$ grid with a start, a goal and
+        four holes. The states are the integers $0,\dots,15$, the actions
+        $0,\dots,3$.
+  \item \texttt{terminated}: the task itself has ended (goal or hole).
+        \texttt{truncated}: we stopped it from the outside (a limit on the
+        number of steps). The two must be kept apart when we compute returns.
+  \item With \texttt{is\_slippery=True} the agent slides to the side with
+        probability $2/3$: a stochastic kernel $p(s',r\mid s,a)$, which we
+        use next week.
+\end{itemize}
+\takeaway{The grid world written by hand and FrozenLake have the same
+mathematical structure. Gymnasium supplies the mechanics, not the learning
+algorithm.}
+\end{frame}
+
+\begin{frame}{The same framework in the three pathways}
+\centering
+\includegraphics[width=\textwidth]{week1_pathways.pdf}
+
+\raggedright\footnotesize
+\begin{tabular}{@{}p{.07\textwidth}p{.275\textwidth}p{.28\textwidth}p{.28\textwidth}@{}}
+\toprule
+ & Qubit, $|0\rangle\to|1\rangle$ & Particle in $U(x)=(x^2-1)^2$ & Inverted
+ pendulum in wind\\
+\midrule
+State & angle $\theta$ of the state vector & coordinate $x$ & angle and
+ angular velocity\\
+Action & small pulse, large pulse, wait & push left, push right, nothing
+ & arms left, right, centered\\
+Reward & gain in fidelity minus pulse cost & progress minus force cost,
+ $+1$ on arrival & $-\theta^2-0.05\,\omega^2-0.02\,a^2$\\
+\bottomrule
+\end{tabular}
+
+\smallskip\small
+Three toy problems from the notebook, each with policies written by hand.
+The physics differs, the mathematical skeleton is the same. Nothing is
+learned yet.
+\end{frame}
+
+\begin{insight}[a reward which can be exploited]
+\question{In the double-well problem the agent gets a bonus of $+1$ for
+being in the target well. Suppose we pay the bonus at \emph{every} step with
+$x>0.9$, and end the episode when $x>0.95$. What will an agent which
+maximizes the return learn to do?}
+\answer{It will try to stay between $0.9$ and $0.95$ for as long as
+possible and collect the bonus again and again, instead of arriving. We did
+not ask for this, but it is what the return rewards. Already a policy
+written by hand shows the effect: with this reward, ``push until the barrier
+is crossed, then let go'' drifts slowly through the interval and collects a
+return of $2.1$, while ``always push'' arrives quickly and gets $1.0$.
+With the bonus paid once, on arrival, the two get $1.03$ and $1.01$.
+
+An agent optimizes the reward we wrote, not the task we had in mind. Check
+what the best policy for \emph{your} reward looks like before you train
+anything, and prefer rewards with a physical meaning (a fidelity, an energy,
+a cost integral).}
+\end{insight}
+
+%% =====================================================================
+\section{Where we go next}
+
+\begin{frame}{Is the model known?}
+\small
+The kernel $p(s',r\mid s,a)$ may be
+\begin{itemize}
+  \item known, from equations of motion or a trusted simulator;
+  \item known approximately, or learned from data;
+  \item unknown, and accessible only by interacting with the system.
+\end{itemize}
+This gives the two broad families of methods:
+\begin{description}
+  \item[Model-based] use the model to evaluate or to plan ahead. With a
+        known model the expectations in $v_\pi$ and $q_\pi$ can be computed:
+        \emph{dynamic programming}.
+  \item[Model-free] estimate values or policies directly from sampled
+        experience: \emph{Monte Carlo} and \emph{temporal-difference}
+        methods, policy gradients.
+\end{description}
+\medskip
+For the oscillator we know the model, so we can do both, and we will:
+dynamic programming gives the grid estimate (week 2), and a network
+which only sees sampled episodes has to find a policy without it (week 3).
+A laboratory experiment is the second situation; a simulation is somewhere
+in between.
+\end{frame}
+
+\begin{frame}{Summary of week 1}
+\small
+\begin{itemize}
+  \item Reinforcement learning differs from learning on fixed data because
+        the actions influence the data which come next, and because the
+        consequences of an action may be delayed.
+  \item The policy $\pi(a\mid s)$ and the kernel $p(s',r\mid s,a)$ together
+        generate trajectories,
+        $\mathrm{P}_\pi(\tau)=\mu_0(s_0)\prod_t\pi(a_t\mid s_t)\,p(s_{t+1},r_{t+1}\mid s_t,a_t)$.
+  \item A Markov state summarizes what is needed to predict the next step.
+        Constructing it is part of the problem.
+  \item The return obeys $G_t=R_{t+1}+\gamma G_{t+1}$. The objective is
+        $J(\pi)=\E_\pi[G_0]$, and the value functions $v_\pi$ and $q_\pi$ are
+        expected returns from a state and from a state--action pair.
+  \item A reward defines the task. The agent optimizes what we wrote.
+  \item The oscillator: three forces, 80 decisions, a quadratic cost. Policies
+        written by hand reach $-6.22$, $-2.76$ and $-0.69$.
+\end{itemize}
+\medskip
+\textbf{Discuss:} (1) What are the state, the action and the reward in a
+problem from your own field? (2) Is its state fully observed and Markovian?
+(3) Which part of the model is known from physics?
+\end{frame}
+
+\begin{frame}{Computer lab Friday January 22, and next week}
+\small
+\textbf{In the lab:}
+\begin{itemize}
+  \item Install Python with NumPy, Matplotlib, Gymnasium and Jupyter, and run
+        \texttt{week1.ipynb} from top to bottom.
+  \item Exercise 1: one step of the oscillator by hand and in code, from a
+        state of your choice.
+  \item Exercise 2: change the weights of the reward and find out how the
+        ranking of the three policies changes.
+  \item Exercise 3: tune the two gains of the feedback rule. How far below a
+        cost of $0.69$ can you get?
+  \item Exercise 4: show that $G_t=R_{t+1}+\gamma G_{t+1}$ and that
+        $v_\pi(s)=\sum_a\pi(a\mid s)\,q_\pi(s,a)$.
+  \item Exercise 5: formulate a problem from your own field as a Markov
+        decision process.
+\end{itemize}
+\textbf{Reading:} Sutton and Barto, chapters 1 and 3; the compendium,
+part 1; Lecture 1 of the lecture slides.
+
+\medskip
+\textbf{Next week:} from $G_t=R_{t+1}+\gamma G_{t+1}$ to the Bellman
+equations, dynamic programming when the model is known, and Monte Carlo
+learning when it is not.
+\end{frame}
+
+\end{document}

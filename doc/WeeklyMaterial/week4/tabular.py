@@ -20,6 +20,8 @@ def train_table(env, method, episodes=2500, alpha=0.15, epsilon=0.2, decay=0.999
     The environment needs reset() -> state, step(action) -> (state, reward,
     done), n_actions and score() (the figure of merit at the end of an
     episode).  Returns Q and the score of every training episode."""
+    if method not in ("mc", "sarsa", "q-learning"):
+        raise ValueError("Unknown tabular control method")
     Q = collections.defaultdict(lambda: np.zeros(env.n_actions))
     counts = collections.defaultdict(lambda: np.zeros(env.n_actions))
     rng = np.random.default_rng(seed)

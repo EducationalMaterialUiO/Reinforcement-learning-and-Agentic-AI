@@ -6,22 +6,21 @@ The temperature u(x, t) of a rod of length 1 follows the heat equation
 
 with a heater around x = 0.2 whose power a(t) is the action.  The rod starts
 cold.  The target u*(x) is the steady profile for the power a = 1, with its
-peak of 1 at the heater.  The cost of an episode of 100 steps is
+peak normalized to 1.  The cost of an episode of 100 steps is
 
     J = sum_t dt [ integral (u - u*)^2 dx + LAMBDA (a_t - 1)^2 ].
 
-The "truth" is a finite-difference solver with 39 grid points.  The agent
+The "truth" is a finite-difference solver with 39 interior grid points.  The agent
 sees five sensors.  We compare
 
     hold        the constant power a = 1 (open loop)
-    lqr         the optimal linear feedback on the full field, with the
-                true model: the reference
+    lqr         full-field Riccati feedback clipped to the power bounds
     surrogate   a linear model of the five sensor readings, fitted to a few
                 episodes of data, and the optimal feedback for that model
-    search      a policy gradient on a feedback gain, with the solver as the
+    search      a Gaussian search over feedback gains, with the solver as the
                 environment (model-free)
 
-and a safety filter which keeps the rod below a maximum temperature.
+and a one-step temperature filter based on a noisy sensor model.
 
 Run:  python rod.py     (prints the numbers quoted on the slides)
 """
@@ -38,12 +37,14 @@ SENSOR_WEIGHTS = np.array([0.15, 0.15, 0.2, 0.2, 0.3])   # lengths of rod per se
 
 def solver(kappa=KAPPA, n=N):
     """One implicit Euler step u' = A u + B a, and the target profile."""
+    if not np.isfinite(kappa) or kappa <= 0 or n < 1:
+        raise ValueError("positive conductivity and interior grid size required")
     x = np.arange(1, n + 1) / (n + 1)
     lap = (np.diag(-2.0 * np.ones(n)) + np.diag(np.ones(n - 1), 1) + np.diag(np.ones(n - 1), -1)) * (n + 1)**2
     b = np.exp(-0.5 * ((x - 0.2) / 0.05)**2)
     steady = np.linalg.solve(-kappa * lap, b)
     b = b / steady.max()                                 # the power a = 1 gives a peak of 1
-    A = np.linalg.inv(np.eye(n) - DT * kappa * lap)
+    A = np.linalg.solve(np.eye(n) - DT * kappa * lap, np.eye(n))
     return A, A @ b * DT, steady / steady.max()
 
 
@@ -80,9 +81,44 @@ def riccati(A, B, Q, steps=STEPS):
 
 
 def lqr_policy():
-    """The reference: optimal feedback on the full field with the true model."""
+    """Full-state unconstrained LQR. simulate clips the proposed power."""
     gains = riccati(A_TRUE, B_TRUE, DX * np.eye(N))
     return lambda t, y, u: 1.0 - gains[t] @ (u - TARGET)
+
+
+def box_reference():
+    """Verify the optimum with only power bounds for this cold-start rod.
+
+    Stack the post-step fields as M @ actions. Use the saturated steps
+    of the clipped LQR trajectory to propose an active set, solve the
+    free equations, then check the KKT conditions independently.
+    """
+    response = np.zeros((STEPS, N, STEPS))
+    for t in range(STEPS):
+        if t:
+            response[t] = A_TRUE @ response[t - 1]
+        response[t, :, t] = B_TRUE
+    M = response.reshape(-1, STEPS)
+    goal = np.tile(TARGET, STEPS)
+    H = DX * (M.T @ M) + LAMBDA * np.eye(STEPS)
+    b = DX * (M.T @ goal) + LAMBDA
+
+    def cost(a):
+        return float(DT * (DX * np.sum((M @ a - goal)**2)
+                           + LAMBDA * np.sum((a - 1.0)**2)))
+
+    relaxed = np.linalg.solve(H, b)
+    history = simulate(lqr_policy(), record=True)[2]
+    clipped = np.array([row[1] for row in history])
+    free = (clipped > 0.0) & (clipped < A_MAX)
+    a = clipped.copy()
+    rhs = b[free] - H[np.ix_(free, ~free)] @ a[~free]
+    a[free] = np.linalg.solve(H[np.ix_(free, free)], rhs)
+    gradient = H @ a - b                     # gradient divided by 2 DT
+    residual = float(np.max(np.abs(a - np.clip(a - gradient, 0.0, A_MAX))))
+    if residual > 1e-10 or not np.allclose(a, clipped, atol=1e-10, rtol=0):
+        raise ValueError("Clipped LQR failed the power-constrained optimality check")
+    return cost(relaxed), cost(a), a, residual
 
 
 def excitation(rng):
@@ -94,6 +130,8 @@ def excitation(rng):
 def fit_surrogate(episodes, seed=0):
     """Least squares for z' = A z + B (a - 1) in the sensor readings
     z = y - y*, from `episodes` episodes with random power."""
+    if episodes < 1:
+        raise ValueError("at least one excitation episode required")
     rng = np.random.default_rng(seed)
     rows, targets = [], []
     for _ in range(episodes):
@@ -109,11 +147,14 @@ def power_limit(model, z, margin=0.0):
     """The largest power for which the model predicts a temperature of at
     most U_MAX - margin at the heater after the next step."""
     A, B = model
+    if not np.isfinite(B[HEATER]) or B[HEATER] <= 0:
+        raise ValueError("power cap assumes a positive heater response")
+    # A negative cap means that even zero power cannot meet the prediction.
     return 1.0 + (U_MAX - margin - TARGET[SENSORS][HEATER] - A[HEATER] @ z) / B[HEATER]
 
 
 def surrogate_policy(model, safe=False, margin=0.0):
-    """Optimal feedback for the surrogate (A, B).  With safe=True the power
+    """Riccati feedback for the surrogate (A, B).  With safe=True the power
     is cut back whenever the surrogate predicts a temperature above the
     limit: a safety filter."""
     gains = riccati(model[0], model[1], np.diag(SENSOR_WEIGHTS))
@@ -137,8 +178,9 @@ def gain_policy(K, model=None, margin=0.0):
 
 def policy_search(updates=40, batch=16, alpha=0.2, sigma=(1.0, 0.1), penalty=0.0, model=None,
                   margin=0.0, seed=0):
-    """Model-free: the score-function gradient of week 9 for a constant
-    gain K, every cost from one episode on the solver.  `penalty` charges
+    """Gaussian search over a constant gain K. Standardizing costs in the
+    same batch makes this a scaled search direction. Every cost comes
+    from one episode on the solver.  `penalty` charges
     for a peak temperature above the limit.  Returns K, the cost and the
     peak of the mean after every update, and the number of training
     episodes in which the limit was exceeded."""
@@ -157,11 +199,14 @@ def policy_search(updates=40, batch=16, alpha=0.2, sigma=(1.0, 0.1), penalty=0.0
 
 
 if __name__ == "__main__":
+    relaxed, boxed, a, residual = box_reference()
+    print(f"Unrestricted cost {relaxed:.8f}, power-bounded cost {boxed:.8f}, "
+          f"KKT residual {residual:.2g}, first four powers {a[:4]}")
     hold = simulate(lambda t, y, u: 1.0)
     best = simulate(lqr_policy())
     print(f"Cost of an episode and highest temperature (limit {U_MAX}):")
     print(f"  hold a = 1                     cost {hold[0]:.4f}   peak {hold[1]:.3f}")
-    print(f"  LQR, full field, true model    cost {best[0]:.4f}   peak {best[1]:.3f}")
+    print(f"  clipped LQR, full field    cost {best[0]:.4f}   peak {best[1]:.3f}")
     print("Surrogate fitted to n episodes of data (20 data sets): cost and peak without filter;")
     print("with the safety filter and a margin of 0, 0.03: cost, highest peak, data sets with the")
     print("limit exceeded")
@@ -180,7 +225,7 @@ if __name__ == "__main__":
     fields = np.array([h[2] for h in history])
     t = int(fields.max(axis=1).argmax())
     print(f"  margin 0, n = 5: the peak {fields.max():.3f} is at x = {X_ROD[fields[t].argmax()]:.3f}; the "
-          f"sensor at x = {X_ROD[SENSORS[HEATER]]:.1f} reads at most {fields[:, SENSORS[HEATER]].max():.3f}")
+          f"true field at x = {X_ROD[SENSORS[HEATER]]:.1f} reaches {fields[:, SENSORS[HEATER]].max():.3f}")
     print("Model-free search for a constant gain (5 seeds, 40 updates of 16 episodes): cost after")
     print("5, 10, 20, 40 updates; peak at the end; training episodes above the limit (of 640)")
     for label, kwargs in (("no constraint", {}), ("penalty 10", dict(penalty=10.0)),

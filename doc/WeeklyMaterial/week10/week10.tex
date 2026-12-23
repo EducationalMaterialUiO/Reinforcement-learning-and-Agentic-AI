@@ -1,0 +1,1055 @@
+%% FYS4425/9425, spring 2027.  Week 10, Wednesday March 31, 2027.
+%% Other applications of reinforcement learning: when a scientific problem
+%% is a decision problem; control of a PDE with a surrogate model, a
+%% reference and a safety filter; adaptive sampling for a model of molecular
+%% dynamics; robotics and the step from simulation to reality; learning from
+%% logged data (off-policy evaluation, offline learning, confounding); a
+%% survey of applications, and a checklist.
+%% Sources (all in doc/BookML/FYS4425 of the MachineLearning repository):
+%%   LectureSlides/Lecture 9 -Other applications of RL.pdf
+%%   Notebooks/week9.ipynb  (other applications, first version of the course)
+%% The figures week10_*.pdf are written by make_week10_figures.py; the same
+%% code and checks are in week10.ipynb. Run rod.py, sampling.py and
+%% offline.py to reproduce the simulation tables.
+%% Build:  pdflatex week10.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\graphicspath{{./}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+\newcommand{\takeaway}[1]{\begin{block}{}#1\end{block}}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\cS}{\mathcal{S}}
+\newcommand{\cA}{\mathcal{A}}
+\newcommand{\vhat}{\hat v}
+\newcommand{\qhat}{\hat q}
+\definecolor{boxblue}{RGB}{225,236,246}
+\definecolor{dblue}{RGB}{0,68,136}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 10: Other Applications of Reinforcement Learning}
+\subtitle{When a scientific problem is a decision problem: equations,
+  molecules, robots and records\\[3pt]
+  \small FYS4425/9425 Reinforcement Learning and AI Agents for the Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Wednesday March 31, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 10}
+\small
+\textbf{Lecture, Wednesday March 31 (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{From a research question to a decision process:} when
+        reinforcement learning is the right formulation, and when it is not
+  \item \textbf{Control of a partial differential equation:} a heated rod,
+        a surrogate model, a reference, and a safety filter
+  \item \textbf{Molecules:} where to start the next simulation
+  \item \textbf{Robotics and control:} from simulation to reality
+  \item \textbf{Learning from records:} what would another policy have
+        achieved, and what if the records do not tell everything
+  \item \textbf{A survey of applications,} the frontier, and a checklist for
+        proposing a project
+\end{itemize}
+\medskip
+\textbf{Deadline for project 1: today, March 31.}
+
+\medskip
+\textbf{Computer lab, Friday April 2:} the notebook of the week
+(\texttt{week10.ipynb}) and its exercises.
+
+\medskip
+\textbf{Material of the week:} these slides, \texttt{week10.ipynb}, and the
+programs \texttt{rod.py}, \texttt{sampling.py} and \texttt{offline.py}
+(NumPy only).
+\end{frame}
+
+%% =====================================================================
+\section{From a research question to a decision process}
+
+\begin{frame}{When is a scientific problem a decision problem?}
+\small
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+element & scientific meaning & example: temperature control\\
+\midrule
+state $S_t$ & sufficient for one-step prediction & the temperature field\\
+observation $Y_t$ & available to the controller & noisy sensor readings\\
+action $A_t$ & an intervention we control & heater power\\
+transition & physical or learned dynamics & the heat equation\\
+reward $R_{t+1}$ & the objective, with penalties & tracking error, energy, violations\\
+policy $\pi$ & a rule for repeated decisions & a feedback controller\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\textbf{When to consider learning}
+\begin{itemize}
+  \item decisions recur as the system evolves;
+  \item delayed effects matter;
+  \item data can be obtained safely;
+  \item goals and limits are measurable.
+\end{itemize}
+\end{column}
+\begin{column}{0.5\textwidth}
+\textbf{Compare with other methods}
+\begin{center}\footnotesize
+\begin{tabular}{ll}
+\toprule
+method & useful for\\
+\midrule
+optimal control, MPC & control with a model\\
+Bayesian optimization & expensive experiments\\
+supervised learning & prediction from labels\\
+reinforcement learning & sequential decisions\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{column}
+\end{columns}
+\takeaway{Would past powers and measurements improve prediction from the five sensors?}
+\end{frame}
+
+\begin{insight}[which decisions change the physical system?]
+\question{(a) Forecast the weather of tomorrow from the state of the
+atmosphere today. (b) Find the temperature and pressure which maximize the
+yield of a reaction, each run starting from fresh material. (c) Feed the
+fish in a tank every day for a season, so that they reach a target weight
+at low cost. (d) Predict the structure of a protein from its sequence.}
+\answer{In (c) the physical effects persist across decisions.
+\begin{itemize}
+  \item (a) and (d) are predictions: nothing we do changes the system.
+        (Choosing \emph{where to measure} would be a decision problem.)
+  \item In (b) the material resets. Earlier results can still inform the next
+        experiment through Bayesian optimization. An aging catalyst would
+        also couple the physical states of successive runs.
+  \item (c) has a state which the actions change (biomass, water quality)
+        and delayed effects.
+\end{itemize}}
+\takeaway{Track both the physical state and the information available to the decision maker.}
+\end{insight}
+
+\begin{frame}{Three things which science adds}
+\small
+\begin{columns}[T]
+\begin{column}{0.32\textwidth}
+\textbf{Constraints}
+
+A budget on expected cost
+\[ \max_\pi J_r(\pi)\quad \text{s.t. } J_c(\pi)\le d \]
+can allow individual violations. A pointwise limit requires a separate
+check at each step. A reward penalty alone cannot guarantee it.
+\end{column}
+\begin{column}{0.32\textwidth}
+\textbf{Expensive interaction}
+
+An episode can be a day of beam time or a patient.
+\begin{itemize}
+  \item \emph{Model-based:} learn or reuse a model, plan with it, and
+        correct it with real evidence.
+  \item \emph{Offline:} learn from a fixed set of records, without
+        exploring.
+\end{itemize}
+\end{column}
+\begin{column}{0.32\textwidth}
+\textbf{Validation}
+
+A simulated return measures performance in that simulator.
+\begin{enumerate}
+  \item State the scientific claim before tuning the reward.
+  \item Keep the classical, random and greedy baselines.
+  \item Fix in advance what counts as success.
+  \item Validate where the benefit will be used.
+\end{enumerate}
+\end{column}
+\end{columns}
+\medskip
+The three examples of today take these in turn: a constraint and a model
+(the rod), a budget of simulations (molecules), and learning from records
+(treatments). Each has an exact reference.
+\takeaway{The strongest work combines the language of reinforcement learning
+with the structure of the domain. It does not replace the model of the
+domain.}
+\end{frame}
+
+%% =====================================================================
+\section{Control of a partial differential equation}
+
+\begin{frame}{Example 1: a heated rod}
+\small
+\begin{columns}[T]
+\begin{column}{0.46\textwidth}
+\[ \frac{\partial u}{\partial t}=\kappa\frac{\partial^2u}{\partial x^2}+b(x)\,a_t,\quad u(0,t)=u(1,t)=0 . \]
+A heater around $x=0.2$ with power $a_t\in[0,4]$. The rod starts cold. The
+target $u^*(x)$ is the steady profile for $a=1$.
+\begin{center}\footnotesize
+\begin{tabular}{ll}
+\toprule
+state & 39 interior temperatures\\
+observation & five sensors, noise SD $0.005$\\
+action & the heater power\\
+transition & implicit Euler, $\kappa=0.1$\\
+grid & $\Delta x=0.025$, $\Delta t=0.02$\\
+episode & 100 steps, $t$ from 0 to 2\\
+constraint & $u\le1.05$ everywhere\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{column}
+\begin{column}{0.52\textwidth}
+\centering
+\includegraphics[width=\textwidth,trim=0 0 357 0,clip]{week10_rod.pdf}
+
+\raggedright
+The slowest mode relaxes on a time scale $1/(\kappa\pi^2)\approx1$.
+Holding power at 1 leaves the rod below target after two time units.
+
+\smallskip
+We charge each power for the resulting field:
+\[
+J=\Delta t\sum_{t=0}^{99}\left[\Delta x\|u_{t+1}-u^*\|^2
+             +0.01(a_t-1)^2\right].
+\]
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{When does clipping give the optimal power?}
+\small
+With $u_{t+1}=A u_t+B a_t$ and $u^*=A u^*+B$, the Riccati recursion
+solves the full-field problem in deviations $u_t-u^*$ and $a_t-1$.
+It proposes $5.67$ at the first step, above the maximum power.
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+Full-field problem & first power & minimum cost \\
+\midrule
+Unrestricted power & $5.6664$ & $0.066312$ \\
+Power in $[0,4]$ & $4.0000$ & $0.067267$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Check the bounds.} From a cold start, stack the resulting fields
+as $Ma$ and the repeated target as $d$. The scaled gradient is
+\[
+g=\Delta x\,M^\top(Ma-d)+0.01(a-\vec{1}).
+\]
+At a minimum $g_t=0$ inside the box, $g_t\ge0$ at 0 and $g_t\le0$ at 4.
+Fix the three saturated steps, solve the free equations and check the signs.
+The projected residual $\|a-\mathrm{clip}(a-g,0,4)\|_\infty$ is below $10^{-12}$.
+\takeaway{Strict convexity certifies the clipped feedback trajectory for this cold start. Neither problem imposes the temperature limit.}
+\end{frame}
+
+\begin{frame}[fragile]{One episode of data and a model, or 160 episodes of search}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Surrogate.} Fit $z'=\hat A z+\hat B(a-1)$ to noisy readings
+$z=y-y^*$ from random-power episodes.
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{6}{7.2}\selectfont]
+pairs = zip(history[:-1], history[1:])
+for (y, a, _), (y_next, _, _) in pairs:
+    rows.append(np.r_[y - TARGET[SENSORS], a - 1.0])
+    targets.append(y_next - TARGET[SENSORS])
+X, Y = np.array(rows), np.array(targets)
+theta = np.linalg.lstsq(X, Y, rcond=None)[0]
+\end{lstlisting}
+Use 99 pairs per episode. Test the clipped Riccati feedback on the solver.
+
+
+\textbf{Gain search.} Sample 16 gains $K_i=\mu+s\epsilon_i$ with
+standard normal perturbations. Standardize negative episode costs
+within the batch to get $z_i$.
+\[
+\mu\gets\mu+\alpha s\sqrt{16}\,\mathrm{mean}_i(z_i\epsilon_i).
+\]
+\end{column}
+\begin{column}{0.47\textwidth}
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+controller & cost & peak $u$\\
+\midrule
+constant power & $0.1662$ & $0.92$\\
+clipped full-field LQR & $0.0673$ & $1.15$\\
+\midrule
+surrogate, 1 episode & $0.0674$ & $1.12$\\
+surrogate, 20 episodes & $0.0673$ & $1.12$\\
+\midrule
+search, 80 episodes & $0.0679$ & $1.16$\\
+search, 160 episodes & $0.0673$ & $1.13$\\
+\bottomrule
+\end{tabular}
+\end{center}
+Means over 20 fits or five search seeds. Evaluation uses common sensor
+noise and is excluded from the training budget.
+\end{column}
+\end{columns}
+
+\takeaway{One fit nearly matches 160 search episodes. Both exceed $1.05$.}
+\end{frame}
+
+\begin{frame}{What does the filter constrain?}
+\small
+Let $z=y-y^*$ be the vector of sensor deviations and $h$ the sensor at
+the heater. Before applying power $a$, predict the next reading from the
+fitted model. With a margin $m$ require
+\[
+ \hat y_{h,t+1}=y_h^*+(\hat A z_t)_h+\hat B_h(a-1)\le1.05-m.
+\]
+For a positive response $\hat B_h$ the cap on the proposed power is
+\[
+ a_{\rm cap}=1+\frac{1.05-m-y_h^*-(\hat A z_t)_h}{\hat B_h}.
+\]
+\begin{itemize}
+\item If $a_{\rm cap}\ge0$, clip the proposal to $[0,\min(4,a_{\rm cap})]$.
+\item If $a_{\rm cap}<0$, no admissible power meets the predicted limit.
+      The simulation applies zero and checks the actual field.
+\end{itemize}
+\takeaway{A one-step test at one sensor leaves two questions. How accurate is the prediction, and where is the actual hottest point?}
+\end{frame}
+
+\begin{frame}{How often does training exceed the temperature limit?}
+\small
+\centering
+\includegraphics[width=0.9\textwidth]{week10_safety.pdf}
+
+\raggedright
+\begin{itemize}
+  \item \textbf{Fixed controller.} With five episodes per fit and margin
+        $0.03$, all 20 evaluations pass. Mean cost is $0.0688$, about $2\%$
+        above the power-bounded reference.
+  \item \textbf{Exploring gains.} Mean violations per 640 episodes across
+        five seeds are 579 without temperature control, 48 with a penalty,
+        188 with margin $0.03$ and zero with margin $0.05$.
+\end{itemize}
+\end{frame}
+
+\begin{insight}[why did the filter miss the peak?]
+\question{At zero margin all 20 fits exceed the temperature limit. The
+largest peak is $1.071$. Would moving the sensor to the hottest point
+solve the problem?}
+\answer{For training seed zero, inspect the field and the measurement at
+the same instant.
+\begin{itemize}
+  \item The hottest point is at $x=0.225$, between sensors. The field
+        there reaches $1.071$.
+  \item The true temperature at the sensor at $x=0.2$ is $1.055$.
+        The corresponding noisy reading is $1.056$.
+  \item Spatial sampling misses part of the peak. Even the true field
+        at the sensor exceeds $1.05$, so moving the sensor alone may
+        leave prediction error.
+\end{itemize}}
+\takeaway{Test a proposed margin across new noise realizations, initial conditions and exploratory gains. Passing these tests is empirical evidence.}
+\end{insight}
+
+\begin{frame}{Physics-informed networks and reinforcement learning}
+\small
+In the example the surrogate was a linear fit. For nonlinear equations it
+can be a physics-informed neural network (PINN): a network trained on data
+\emph{and} on the residual of the equation.
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\begin{center}\scriptsize
+\begin{tabular}{@{}ll@{}}
+\toprule
+the agent decides & the PINN provides\\
+\midrule
+where to sample the residual & a surrogate\\
+which sensor to read & the reconstructed field\\
+which intervention to apply & a differentiable model\\
+how to act under constraints & a penalty\\
+\bottomrule
+\end{tabular}
+\end{center}
+A much studied case: jets or rotation on a cylinder in a flow at Reynolds
+number 100, to reduce drag and suppress vortex shedding, with a few
+pressure probes as observations. The results are numerical studies.
+\end{column}
+\begin{column}{0.49\textwidth}
+\textbf{How it fails}
+\begin{center}\scriptsize
+\begin{tabular}{@{}ll@{}}
+\toprule
+failure & check\\
+\midrule
+small residual, wrong solution & a converged solver\\
+policy exploits the surrogate & episodes on the solver\\
+physics only in the reward & a filter\\
+narrow range of parameters & tests outside it\\
+\bottomrule
+\end{tabular}
+\end{center}
+With a model, the alternative to a learned policy is to plan online (model
+predictive control). Hybrids are common: the planner handles horizon and
+constraints, learning supplies a terminal value or a correction.
+\end{column}
+\end{columns}
+\takeaway{The coupling is worth it only if it saves solver calls, improves
+the estimate of the state, or enforces the physics better than something
+simpler.}
+\end{frame}
+
+%% =====================================================================
+\section{Molecules}
+
+\begin{frame}{Decisions in molecular science}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Design: a molecule built step by step}
+\begin{itemize}
+  \item State: a molecular graph. Action: a chemically allowed edit.
+  \item Reward: predicted binding, ease of synthesis, toxicity, in one
+        number.
+  \item The reward is a \emph{specification}, and the agent finds its
+        loopholes: molecules which fool the predictor.
+\end{itemize}
+\textbf{Experiments in a closed loop}
+\begin{itemize}
+  \item Choose temperature, flow and catalyst for the next run. If runs are
+        independent, Bayesian optimization is simpler.
+\end{itemize}
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{Simulation: where to spend the computer time}
+
+At canonical equilibrium the configuration density is
+$\propto e^{-U(x)/kT}$. Transitions between long-lived states are rare.
+\begin{itemize}
+  \item Run many short trajectories instead, and \emph{choose where each
+        one starts}: adaptive sampling.
+  \item Or add a bias along a collective variable, and learn the bias
+        (enhanced sampling).
+\end{itemize}
+The start of the next trajectory is an action, and what was found so far is
+the state.
+\end{column}
+\end{columns}
+\textbf{Not reinforcement learning:} predicting the structure of a protein
+(AlphaFold) is supervised learning. Decisions enter with sequential design,
+the choice of assays, and sampling.
+\takeaway{Example 2 is the smallest version of adaptive sampling which
+still shows its two sides: finding the states, and getting the
+thermodynamics right.}
+\end{frame}
+
+\begin{frame}[fragile]{Example 2: where should the next simulation start?}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+A particle in a potential with three wells, nominal barriers of $10\,kT$, steep
+walls at the ends, on a grid of 90 bins. A Metropolis walk between
+neighboring bins stands in for the dynamics.
+
+\medskip
+\textbf{Budget:} 400 trajectories of 200 steps, $80\,000$ steps. The mean
+time to reach the middle well from the left one is $5.8\times10^5$ steps,
+the right one $1.5\times10^6$.
+
+\medskip
+\textbf{The action:} the bin in which the next trajectory starts.
+\begin{itemize}
+  \item \emph{continue:} where the last one ended;
+  \item \emph{random:} a random visited bin;
+  \item \emph{counts:} a visited bin with fewest departures;
+  \item \emph{relevant:} the least visited bin with an estimated free energy
+        at most $14\,kT$.
+\end{itemize}
+\end{column}
+\begin{column}{0.47\textwidth}
+\begin{lstlisting}
+if method == "relevant":
+    F = free_energy(counts)
+    seen = np.flatnonzero(F <= CUTOFF)
+return int(seen[np.argmin(visits[seen])])
+\end{lstlisting}
+Count departures, including rejected moves. Exclude jumps caused by restarts.
+
+\medskip
+\textbf{Estimate} $\hat T_{ij}=C_{ij}/\sum_k C_{ik}$ from the step counts.
+Detailed balance gives
+\[ \frac{\pi_{i+1}}{\pi_i}=\frac{T(i\to i+1)}{T(i+1\to i)},\qquad F_i=-kT\ln\pi_i . \]
+Restarts preserve the conditional law in each Markov bin. To estimate
+a ratio we need observed crossings in both directions.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Finding wells and estimating their free energies}
+\small
+\centering
+\includegraphics[width=0.88\textwidth]{week10_sampling.pdf}
+
+\raggedright
+\begin{center}
+\begin{tabular}{lccccc}
+\toprule
+rule (50 runs) & wells found & all relevant bins & \multicolumn{2}{c}{error of $F$ ($kT$)} & starts above\\
+ & (of 3) & connected & transitions & histogram & $14\,kT$\\
+\midrule
+continue & $1.12$ & $0\%$ & -- & -- & $0\%$\\
+random & $2.50$ & $24\%$ & $1.32$ & $0.95$ & $4\%$\\
+counts & $3.00$ & $100\%$ & $0.52$ & $1.01$ & $51\%$\\
+relevant & $3.00$ & $100\%$ & $0.56$ & $1.06$ & $5\%$\\
+\bottomrule
+\end{tabular}
+\end{center}
+Score bins with true $U<6\,kT$. Report median RMS errors only over connected
+runs, shifting each free energy to minimum zero on these bins.
+\end{frame}
+
+\begin{insight}[two surprises in the table]
+\question{Why does the histogram error stay near $1\,kT$? Why does removing
+most high-energy starts fail to improve the median transition error?}
+\answer{Adaptive launches favor underexplored bins. The visit histogram
+reflects those choices as well as the dynamics. Row-normalized counts
+estimate conditional probabilities when the bins are Markov states.
+\begin{center}\footnotesize
+\begin{tabular}{lrrrr}
+\toprule
+\texttt{counts}, 20 runs & 100 starts & 200 & 400 & 800\\
+\midrule
+connected runs & $70\%$ & $100\%$ & $100\%$ & $100\%$\\
+transition error ($kT$) & $1.12$ & $0.76$ & $0.48$ & $0.36$\\
+histogram error ($kT$) & $0.96$ & $0.99$ & $1.01$ & $1.06$\\
+\bottomrule
+\end{tabular}
+\end{center}
+High-energy starts have small equilibrium probability, yet trajectories
+can quickly return to a well. Here the cutoff reduces such starts from
+$51\%$ to $5\%$ with no apparent accuracy gain.}
+\takeaway{Compare both coverage and accuracy under the same budget.}
+\end{insight}
+
+\begin{frame}{From the toy to molecules}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{What is harder in a real system}
+\begin{itemize}
+  \item There is no grid. The bins are states of a Markov state model in a
+        few collective variables, and the right variables are unknown.
+        Learning which of them to explore is where the learning enters.
+  \item ``Least visited'' in the wrong variables explores what does not
+        matter. In one dimension the walls were cheap; in many dimensions
+        most of the space is wall.
+  \item Rates need the dynamics to be right, not only the populations.
+\end{itemize}
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{A ladder of validation for molecular design}
+\begin{enumerate}
+  \item valid, new and diverse molecules;
+  \item a predictor, with its uncertainty;
+  \item docking, free-energy calculations, quantum chemistry;
+  \item synthesis and an assay;
+  \item replication.
+\end{enumerate}
+Many published results stop at step 2 or 3. A generated candidate is not a
+discovery.
+\end{column}
+\end{columns}
+\medskip
+\textbf{Methods with ``reinforcement'' in the name:} in reinforced dynamics
+a network learns the free energy, and new simulations start where an
+ensemble of networks disagrees. Its core is adaptive sampling driven by
+uncertainty, the ensemble of week 8.
+\takeaway{The physics sets the standard: the final ensemble must be
+consistent with thermodynamics and kinetics, whatever chose the samples.}
+\end{frame}
+
+%% =====================================================================
+\section{Robotics and control}
+
+\begin{frame}{Robots: combining feedback and a learned correction}
+\small
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+A model-based controller can provide a well-tested baseline. A learned
+correction can help with friction and contacts. Evaluate both the baseline
+and the combined loop.
+
+\medskip
+\textbf{From simulation to reality.} The policy is trained with the
+parameters $\xi_{\text{sim}}$ and deployed with unknown
+$\xi_{\text{real}}$: friction, latency, backlash, sensor noise.
+\begin{itemize}
+  \item \emph{Domain randomization:} train on a distribution $p(\xi)$. Too
+        narrow is brittle, too broad is conservative. It was the random
+        detuning of week 9.
+  \item Then adapt on the hardware, within bounds: the fine-tuning of
+        week 9.
+\end{itemize}
+\end{column}
+\begin{column}{0.49\textwidth}
+\textbf{Keep what is trusted}
+\begin{center}
+\begin{tikzpicture}[>=Stealth,font=\scriptsize,
+  box/.style={draw,rounded corners,minimum height=0.65cm,align=center,inner sep=3pt}]
+\node[box,fill=boxblue] (base) at (0,0.55) {model-based controller};
+\node[box,fill=red!10] (res) at (0,-0.55) {learned residual, bounded};
+\node[draw,circle,inner sep=1pt] (sum) at (2.2,0) {$+$};
+\node[box] (filt) at (3.35,0) {safety\\ filter};
+\node[box,fill=black!8] (sys) at (4.8,0) {system};
+\draw[->] (base.east) -| (sum.north);
+\draw[->] (res.east) -| (sum.south);
+\draw[->] (sum) -- (filt);
+\draw[->] (filt) -- (sys);
+\end{tikzpicture}
+\end{center}
+\begin{itemize}
+  \item \emph{Residual learning:}
+        $u_t=u_{\text{base}}(x_t)+\Delta u_\theta(x_t)$, with
+        $\|\Delta u_\theta\|\le\varepsilon$. Check stability again after
+        adding the residual.
+  \item A barrier filter can project a proposal onto actions that preserve
+        a safe set. The rod filter checks only one predicted sensor reading.
+\end{itemize}
+\end{column}
+\end{columns}
+\takeaway{A guarantee from a filter depends on the model, the estimate of
+the state, and on an admissible action existing at all.}
+\end{frame}
+
+\begin{frame}{What has been demonstrated, and how to judge it}
+\small
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\textbf{Three demonstrations on real hardware}
+\begin{itemize}
+  \item \emph{Plasma shaping in a tokamak} (TCV, Degrave et al.\ 2022): a
+        policy trained in simulation commanded the magnetic coils and held
+        several plasma shapes in the experiment.
+  \item \emph{A small humanoid playing soccer} (Haarnoja et al.\ 2024): 20
+        actuators; skills learned in simulation, composed by self-play,
+        transferred with randomization.
+  \item \emph{Dexterous manipulation:} many contacts, friction and
+        occlusion; massive parallel simulation, randomization, and
+        recurrent policies for what cannot be seen.
+\end{itemize}
+The first is strong because the claim crosses from simulation to an
+experiment. It is one controller for one task, not a machine run by an
+agent.
+\end{column}
+\begin{column}{0.45\textwidth}
+\textbf{A ladder of evidence}
+\begin{enumerate}
+  \item randomized simulation;
+  \item hardware in the loop, with latency;
+  \item bounded trials on the real system;
+  \item disturbances and faults;
+  \item operation.
+\end{enumerate}
+\textbf{Report more than the mean return}
+\begin{itemize}
+  \item success and the severity of failures, over seeds and hardware
+        units;
+  \item interventions, resets, collisions, wear;
+  \item comparison with model predictive control and classical feedback;
+  \item behavior when a sensor fails.
+\end{itemize}
+\end{column}
+\end{columns}
+\takeaway{Ask of every result: on which rung of the ladder was it obtained,
+and against which baseline?}
+\end{frame}
+
+%% =====================================================================
+\section{Learning from records}
+
+\begin{frame}[fragile]{Example 3: no simulator, only records}
+\small
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+A synthetic patient starts in a mild, moderate or severe state. Choose
+no treatment, a low dose or a high dose at each step. Recovery and death
+are absorbing. Score 1 for recovery by step 8 and 0 otherwise.
+
+\medskip
+We observe only records. Clinicians give a high dose in $3\%$ of mild
+cases and withhold treatment in $5\%$ of severe cases.
+\begin{center}
+\begin{tabular}{lc}
+\toprule
+policy & recovery\\
+\midrule
+never treat & $0.367$\\
+always the high dose & $0.521$\\
+the clinicians & $0.543$\\
+optimal & $0.681$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{column}
+\begin{column}{0.49\textwidth}
+What would the optimal policy $\pi$ achieve given 1000 records from $\mu$?
+
+\medskip
+\emph{Importance sampling} reweights each patient,
+\[ \hat J(\pi)=\frac1N\sum_{i}\Big[\prod_t\frac{\pi(a_t^i\mid s_t^i)}{\mu(a_t^i\mid s_t^i)}\Big]G_i . \]
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{6.8}{8}\selectfont]
+weight = np.ones(len(states))
+for t in range(HORIZON):
+    s, a = states[:, t], actions[:, t]
+    alive = (s > 0) & (s < 4)
+    logging = mu[t, s[alive], a[alive]]
+    if np.any(logging <= 0):
+        raise ValueError("zero probability")
+    target = pi[t, s[alive], a[alive]]
+    weight[alive] *= target / logging
+\end{lstlisting}
+A second approach fits transitions and evaluates $\pi$ by backward recursion.
+\end{column}
+\end{columns}
+
+\end{frame}
+
+\begin{frame}{When is importance sampling unbiased?}
+\small
+Fix the target policy $\pi$ before evaluation and assume a common initial
+distribution and dynamics. The recorded state must capture the factors
+needed to adjust for treatment choice. Require $\mu(a\mid s)>0$ wherever
+$\pi(a\mid s)>0$ on target trajectories.
+\[
+w_i=\prod_{t\ \mathrm{before\ absorption}}
+       \frac{\pi_t(a_t^i\mid s_t^i)}{\mu_t(a_t^i\mid s_t^i)}.
+\]
+\begin{itemize}
+  \item \textbf{Known logging probabilities.} Multiplying each trajectory
+        probability by $w_i$ replaces the behavior factors by target
+        factors. Therefore $\E_\mu[w_i G_i]=J(\pi)$.
+  \item \textbf{Estimated probabilities.} The default code fits $\mu$
+        from the same data. The preceding argument no longer gives
+        finite-sample unbiasedness.
+  \item \textbf{Self-normalization.} Dividing $\sum_i w_i G_i$ by
+        $\sum_i w_i$ bounds the result for binary outcomes, but can
+        introduce bias. Zero total weight leaves the estimate undefined.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{What would another policy have achieved?}
+\small
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\centering
+\includegraphics[width=0.84\textwidth,trim=0 0 357 0,clip]{week10_offline.pdf}
+\end{column}
+\begin{column}{0.45\textwidth}
+The value of the optimal policy, estimated from 1000 records, for 200 data
+sets. The truth is $0.681$.
+\begin{center}\footnotesize
+\begin{tabular}{lc}
+\toprule
+estimator & mean $\pm$ std\\
+\midrule
+ordinary IS, known $\mu$ & $0.686\pm0.964$\\
+ordinary IS, fitted $\mu$ & $0.688\pm1.039$\\
+normalized IS, fitted $\mu$ & $0.768\pm0.161$\\
+fitted model & $0.680\pm0.021$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{column}
+\end{columns}
+\begin{itemize}
+  \item With fitted $\mu$, $12\%$ of ordinary IS estimates exceed one.
+        The largest is $13.8$.
+  \item Only $10.5\%$ of trajectories match the deterministic policy
+        throughout. Rare large weights dominate.
+  \item The Markov model can use individual transitions from trajectories
+        that fail to match the entire policy.
+\end{itemize}
+\takeaway{The model is accurate because its assumption is true here: the
+recorded state is all that matters. Keep that in mind for two slides.}
+\end{frame}
+
+\begin{frame}{A new policy from the records}
+\small
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\centering
+\includegraphics[width=0.92\textwidth,trim=363 0 0 0,clip]{week10_offline.pdf}
+\end{column}
+\begin{column}{0.45\textwidth}
+\textbf{Greedy:} plan in the fitted model.
+
+\textbf{Pessimistic:} first subtract $0.5/\sqrt{n(s,a)+1}$ from every action
+value, then clip the maximum to $[0,1]$. Here $n$ counts observed pairs.
+\begin{center}
+\begin{tabular}{rccc}
+\toprule
+records & promised & greedy & pessimistic\\
+\midrule
+30 & $0.739$ & $0.601$ & $0.612$\\
+100 & $0.702$ & $0.623$ & $0.645$\\
+300 & $0.685$ & $0.668$ & $0.669$\\
+1000 & $0.683$ & $0.679$ & $0.678$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{column}
+\end{columns}
+\begin{itemize}
+  \item From 30 records, the model predicts $0.74$ for a greedy policy
+        that delivers $0.60$. Selection favors actions that looked good by chance.
+  \item The count penalty helps for small samples here. At 1000 records
+        it slightly reduces the mean value.
+\end{itemize}
+\takeaway{Evaluate the selected policy independently of the model that selected it.}
+\end{frame}
+
+\begin{frame}{What the records do not contain}
+\small
+Now let $30\%$ of the patients be \emph{frail}. Frail patients do worse
+under every treatment. The clinicians see it and give them higher doses.
+Frailty is not in the records.
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+ & \multicolumn{3}{c}{probability of recovery}\\
+policy & observational fit & randomized-action fit & exact\\
+\midrule
+never treat & $0.335$ & $0.306$ & $0.303$\\
+always the low dose & $0.481$ & $0.467$ & $0.462$\\
+always the high dose & $0.281$ & $0.411$ & $0.416$\\
+\midrule
+learned from the records & $0.513$ & $0.516$ & $0.513$\\
+learned from randomized actions & $0.491$ & $0.563$ & $0.557$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item Fit each model to $200\,000$ records, pooling transitions by
+        severity and action. In the second data set each action is drawn
+        uniformly at every step.
+  \item At step zero the observational policy chooses no treatment for mild
+        and a low dose for moderate cases. Its exact value is $0.044$
+        below the policy learned from randomized actions.
+\end{itemize}
+\takeaway{The estimate $0.411$ is a rollout in a fitted model. The exact always-high value $0.416$ averages over both frailty groups.}
+\end{frame}
+
+\begin{insight}[would two million records help?]
+\question{The estimate for ``always the high dose'' is $0.281$ from
+$200\,000$ records, and the truth is $0.416$. What would reduce the error:
+more records, a better estimator, a larger network? And what is the
+analogue in a physics experiment?}
+\answer{More data reduce sampling error, but pooling transitions by
+severity alone still omits persistent frailty.
+\begin{itemize}
+  \item Clinicians choose high doses more often for frail patients.
+        The observed outcomes then mix the effect of dose with frailty.
+  \item Randomizing each action removes this source of selection. Even
+        then, history carries information about frailty, so severity alone
+        can give biased predictions over several steps.
+  \item A laboratory operator may retune a source when the signal degrades.
+        A logbook that omits the earlier signal can make retuning look harmful.
+\end{itemize}}
+\takeaway{Record decision factors, examine histories, and test sensitivity to hidden causes.}
+\end{insight}
+
+%% =====================================================================
+\section{A survey, the frontier, and a checklist}
+
+\begin{frame}{Where else: a survey}
+\small
+\begin{center}\footnotesize
+\begin{tabular}{lll}
+\toprule
+field & repeated decision & what makes it hard\\
+\midrule
+medicine (sepsis) & fluids and drugs in intensive care & records only, hidden causes\\
+neurotechnology & timing and strength of stimulation & safety, few patients\\
+weather & where to observe next (forecasting is prediction) & value of an observation\\
+power grids & storage, switching, set-points & hard physical constraints\\
+aquaculture & feeding through a season & biomass is only estimated\\
+fisheries & quotas year by year & the stock is hidden; collapse\\
+agriculture & irrigation, fertilizer & one season is one episode\\
+traffic, networks & signals, routing, sending rates & many agents\\
+finance & executing an order over time & the market reacts to the policy\\
+chip design & placing blocks one by one & a proxy reward\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{itemize}
+  \item The pattern of the hard part repeats: \emph{hidden state} (week 8),
+        \emph{constraints} and \emph{records in place of experiments} (today),
+        \emph{few episodes} (week 7).
+  \item Reinforcement learning also serves as a \emph{model} in
+        neuroscience: the reward-prediction error of week 4 describes the
+        signal of dopamine neurons.
+  \item In chip placement the first results (2021) were followed by a
+        dispute about the baselines: a lesson about evaluation.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The frontier}
+\small
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\textbf{Digital twins.} A simulator which is continuously corrected by
+observations and used to test interventions before they are applied. The
+open problem is joint uncertainty: state, dynamics, reward and constraints
+may all be wrong.
+
+\medskip
+\textbf{From offline to online.} Much imperfect historical data, very
+little safe interaction: a conservative policy from the records, shadow
+operation, bounded adaptation, and a way back.
+
+\medskip
+\textbf{More than one objective.} Knowledge, performance and cost, with a
+bound on the probability of a critical violation. A policy which shows the
+trade-offs is more useful than one which hides them in a weight.
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{Foundation models as the state.} Models trained on molecules,
+weather fields or trajectories supply the representation on which a policy
+acts. The policy can only act on what the representation keeps.
+
+\medskip
+\textbf{Scientific agents.} A system which chooses between a literature
+search, a simulation, a derivation and a measurement:
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+state & hypotheses, evidence, resources\\
+action & run, query, measure, revise\\
+reward & validated progress\\
+constraint & budget, safety, approval\\
+\bottomrule
+\end{tabular}
+\end{center}
+This is the subject of the second half of the course.
+\end{column}
+\end{columns}
+\takeaway{The open problems are less about algorithms than about method:
+benchmarks which predict experimental value, and evaluation which is causal.}
+\end{frame}
+
+\begin{frame}{A checklist for proposing a project}
+\small
+\begin{enumerate}
+  \item \textbf{Sequential need:} what changes because earlier actions were
+        taken?
+  \item \textbf{State:} what is observed, what is hidden, what depends on
+        the history?
+  \item \textbf{Action:} which interventions can really be controlled, and
+        undone?
+  \item \textbf{Objective:} which scientific claim does the reward stand
+        for?
+  \item \textbf{Constraints:} what must never be violated, also during
+        exploration?
+  \item \textbf{Data:} a simulator, records, an experiment, or a
+        combination?
+  \item \textbf{Baseline:} why will optimal control, Bayesian optimization
+        or a heuristic not do?
+  \item \textbf{Validation:} which evidence would change the mind of an
+        expert in the field?
+\end{enumerate}
+\medskip
+\begin{center}
+\begin{tabular}{llll}
+\toprule
+ & the rod & sampling & treatments\\
+\midrule
+baseline & power held at 1 & one long simulation & the clinicians\\
+reference & power-bounded optimum & the exact free energy & the exact optimum\\
+what failed & the filter without margin & the histogram & records with a hidden cause\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{frame}
+
+\begin{frame}{Summary of week 10}
+\small
+\begin{itemize}
+  \item \textbf{Sequential decisions.} Track changes in physical conditions
+        and in information. Compare learning with planning.
+  \item \textbf{Heated rod.} A one-episode model fit nearly matched the
+        power-bounded reference. Gain search approached it after 160 episodes.
+  \item \textbf{Safety.} Margin $0.03$ passed all 20 fixed-controller tests,
+        yet exploratory gains exceeded the limit in 188 of 640 episodes
+        on average.
+  \item \textbf{Adaptive sampling.} Novelty helped locate three wells.
+        With 400 trajectories, median error was $0.52\,kT$ from transitions
+        and $1.01\,kT$ from the histogram.
+  \item \textbf{Records.} Rare matches destabilized importance sampling.
+        A model fitted to a sufficient state gave lower variance.
+  \item \textbf{Hidden causes.} Randomizing the current action removes
+        confounding of that choice. Predicting later states may still
+        require the history.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Computer lab Friday April 2, and next week}
+\small
+\textbf{In the lab} (\texttt{week10.ipynb}):
+\begin{itemize}
+  \item Exercise 1: move the sensor at $x=0.2$ of the rod to $x=0.225$, and
+        then remove it. How large must the margin of the filter be in each
+        case?
+  \item Exercise 2: change diffusivity to $\kappa=0.12$ while holding the heater
+        source and target fixed. What happens to cost and safety? Refit
+        from one new episode.
+  \item Exercise 3: add a fourth, deep well behind a barrier of $14\,kT$ to
+        the potential. Which rule finds it, and what does the cutoff do now?
+  \item Exercise 4: a rule which starts where the estimated free energy
+        difference is most uncertain. Does it beat ``counts''?
+  \item Exercise 5: importance sampling with horizons 2, 4 and 8. Then
+        compare the per-decision weights for a single terminal payoff.
+  \item Exercise 6: give the analyst a noisy measurement of the frailty.
+        How good must it be to recover the right ranking of the doses?
+\end{itemize}
+\textbf{Reading:} Lecture 9 of the lecture slides; Degrave et al., Nature
+\textbf{602}, 414 (2022); Levine et al., \emph{Offline Reinforcement
+Learning: Tutorial, Review, and Perspectives}, arXiv:2005.01643; H\'enin et
+al., \emph{Enhanced Sampling Methods for Molecular Dynamics Simulations},
+Living J.\ Comput.\ Mol.\ Sci.\ \textbf{4}, 1583 (2022).
+
+\medskip
+\textbf{Next week (April 7):} a summary of the reinforcement-learning part,
+and from reinforcement learning to agents.
+\end{frame}
+
+\end{document}

@@ -6,6 +6,8 @@ for the slides and prints the numbers quoted there.  The same functions are
 used, verbatim, in week5.ipynb, there with one seed instead of three.
 """
 from concurrent.futures import ProcessPoolExecutor
+from functools import partial
+import pickle
 
 import numpy as np
 import matplotlib
@@ -31,22 +33,26 @@ VALUE_RUNS = {"Monte Carlo targets": dict(target="mc"),
               "TD, 3 x step size": dict(target="td", alpha=3e-3)}
 
 DQN_RUNS = {"DQN": dict(),
-            "no target network": dict(refresh=1),
-            "no replay buffer": dict(capacity=256),
-            "neither": dict(refresh=1, capacity=256),
+            "online target": dict(refresh=1),
+            "short replay": dict(capacity=256),
+            "online + short": dict(refresh=1, capacity=256),
             "Double DQN": dict(double=True),
             "DQN, 600 batches": dict(batches=600)}
 
 
+def _packed(function, job):
+    # Return ordinary bytes so PyTorch does not need a shared-memory daemon
+    # to transfer state_dict tensors from the worker to the parent.
+    return pickle.dumps(function(job), protocol=pickle.HIGHEST_PROTOCOL)
+
+
 def run_many(function, jobs, workers):
-    """function(job) for all jobs, in `workers` processes (1: in this one)."""
     if workers == 1:
         return [function(job) for job in jobs]
     with ProcessPoolExecutor(workers) as pool:
-        return list(pool.map(function, jobs))
+        return [pickle.loads(data) for data in pool.map(partial(_packed, function), jobs)]
 
 
-# ------------------------------------------------------------ experiments
 def value_job(job):
     name, seed, batches = job
     torch.set_num_threads(1)
@@ -87,10 +93,10 @@ def references():
     """Returns of the controllers of weeks 1 and 2 on the validation starts
     and on the test starts."""
     grid = Grid()
-    optimum = greedy_policy(grid, optimal_values(grid))
+    grid_policy = greedy_policy(grid, optimal_values(grid))
     out = {}
     for name, policy in (("no force", zero_policy), ("feedback", feedback_policy),
-                         ("optimum", optimum)):
+                         ("grid DP", grid_policy)):
         out[name] = (evaluate(policy, initial_bank(128, 12001))["mean_return"],
                      evaluate(policy, initial_bank(256, TEST_BANK_SEED))["mean_return"])
     return out
@@ -126,7 +132,7 @@ def figure_value(errors, save=None):
 
 
 def figure_dqn(results, refs, save=None):
-    """Learning curves of DQN and of the variants without its two devices."""
+    """Learning curves of DQN and of the variants with a shorter memory or more frequent copies."""
     fig, axes = plt.subplots(1, 2, figsize=(10.0, 3.3))
     for result in results["DQN"]:
         t, r = curve(result)
@@ -134,17 +140,16 @@ def figure_dqn(results, refs, save=None):
     t = curve(results["DQN"][0])[0]
     mean = np.mean([curve(result)[1] for result in results["DQN"]], axis=0)
     axes[0].plot(t[1:], -mean[1:], color=BLUE, lw=1.6, label="DQN, mean of the seeds")
-    for name, ls in (("no force", ":"), ("feedback", "--"), ("optimum", "-")):
+    for name, ls in (("no force", ":"), ("feedback", "--"), ("grid DP", "-")):
         axes[0].axhline(-refs[name][0], color=GREY, ls=ls, lw=0.9, label=name)
-    axes[0].set_ylim(0.45, 3.2)
     axes[0].set_title("(a) deep Q-learning", fontsize=9)
-    for name, color in (("DQN", BLUE), ("no target network", GREEN),
-                        ("no replay buffer", YELLOW), ("neither", RED)):
+    for name, color in (("DQN", BLUE), ("online target", GREEN),
+                        ("short replay", YELLOW), ("online + short", RED)):
         if name in results:
             mean = np.mean([curve(result)[1] for result in results[name]], axis=0)
             axes[1].plot(t[1:], -mean[1:], color=color, lw=1.3, label=name)
-    axes[1].axhline(-refs["optimum"][0], color=GREY, lw=0.9)
-    axes[1].set_title("(b) without the target network and the replay buffer", fontsize=9)
+    axes[1].axhline(-refs["grid DP"][0], color=GREY, lw=0.9)
+    axes[1].set_title("(b) varying the copy interval and replay capacity", fontsize=9)
     for ax in axes:
         ax.set_yscale("log")
         ax.set_xlabel("transitions")
@@ -166,16 +171,15 @@ def figure_belief(results, refs, save=None, name="DQN, 600 batches"):
                      label="return of the greedy policy" if k == 0 else None)
         axes[0].plot(t[1:], said, color=RED, lw=0.9,
                      label="$\\max_a\\hat q(S_0,a)$ of the network" if k == 0 else None)
-    axes[0].axhline(refs["optimum"][0], color=GREY, lw=0.9, label="optimum")
+    axes[0].axhline(refs["grid DP"][0], color=GREY, lw=0.9, label="grid DP")
     axes[0].axhline(0.0, color="k", lw=0.5, ls=":")
-    axes[0].set_ylim(-1.2, 0.2)
     axes[0].set_xlabel("transitions")
     axes[0].set_ylabel("mean over the validation starts")
-    axes[0].set_title("(a) belief and result", fontsize=9)
+    axes[0].set_title("(a) predicted and realized returns", fontsize=9)
     axes[0].legend(frameon=False, fontsize=7.5, loc="lower right")
-    # (b) the greedy action of the network at t = 0, and the optimal one
+    # (b) the greedy action of the network at t = 0, and the grid DP
     model = QNetwork()
-    model.load_state_dict(results["DQN"][0]["weights"])
+    model.load_state_dict(results[name][0]["weights"])
     xs, vs = np.linspace(-1.8, 1.8, 181), np.linspace(-1.8, 1.8, 181)
     X, V = np.meshgrid(xs, vs)
     with torch.no_grad():
@@ -199,11 +203,13 @@ def figure_belief(results, refs, save=None, name="DQN, 600 batches"):
 def print_value(errors):
     print("RMS error of the value network on the test states, mean of the seeds")
     print("(smallest and largest at the end)")
-    print(f"  {'batches of 2560 transitions':28s}    10     25     50    100    300")
+    last = next(iter(errors.values())).shape[1] - 1
+    checkpoints = [i for i in (10, 25, 50, 100) if i < last] + [last]
+    print(f"  {'batches of 2560 transitions':28s}" + "".join(f"{i:7d}" for i in checkpoints))
     for name, e in errors.items():
         m = e.mean(axis=0)
-        print(f"  {name:28s} {m[10]:6.3f} {m[25]:6.3f} {m[50]:6.3f} {m[100]:6.3f}"
-              f" {m[-1]:6.3f}   ({e[:, -1].min():.3f}, {e[:, -1].max():.3f})")
+        row = "".join(f"{m[i]:7.3f}" for i in checkpoints)
+        print(f"  {name:28s}{row}   ({e[:, -1].min():.3f}, {e[:, -1].max():.3f})")
 
 
 def print_dqn(results):
@@ -220,7 +226,7 @@ def print_dqn(results):
 
 def positive_share(weights):
     """Share of the test starts where the network claims max_a q(S_0, a) > 0.
-    Every reward is negative, so that no true action value is positive."""
+    Every reward is nonpositive, so that no true action value is positive."""
     model = QNetwork()
     model.load_state_dict(weights)
     bank = initial_bank(256, TEST_BANK_SEED)
@@ -236,8 +242,8 @@ def print_gap():
     bank = initial_bank(256, TEST_BANK_SEED).astype(float)
     q = np.sort(action_values(grid, values[1], bank[:, 0], bank[:, 1]), axis=-1)
     gap = q[:, -1] - q[:, -2]
-    print("Exact action values at t = 0 on the test starts:")
-    print(f"  mean of |max_a q*|: {np.abs(q[:, -1]).mean():.3f};  mean gap between the best"
+    print("Grid estimates of action values at t = 0 on the test starts:")
+    print(f"  mean of |max_a q_grid|: {np.abs(q[:, -1]).mean():.3f};  mean gap between the best"
           f" and the second best force: {gap.mean():.4f};  median {np.median(gap):.4f}")
 
 

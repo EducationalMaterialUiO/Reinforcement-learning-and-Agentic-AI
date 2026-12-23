@@ -37,13 +37,16 @@ def gp_predict(x_obs, y_obs, x_query, noise=NOISE):
     return mean, np.sqrt(np.maximum(variance, 1e-12))
 
 
-def design(rule, n_points=12, seed=0, grid=np.linspace(-2.2, 2.2, 441)):
+def design(rule, n_points=12, seed=0, grid=np.linspace(-2.2, 2.2, 441), return_data=False):
     """Choose n_points measurements by a rule and return the points and the
     RMS error of the posterior mean on the grid after each of them.
+    With return_data=True also return the actual noisy measurements.
 
     "uncertainty"  the next point is where the posterior std is largest
     "uniform"      equally spaced points, measured from left to right
     "random"       points drawn uniformly at random"""
+    if rule not in ("uniform", "random", "uncertainty") or n_points < 1:
+        raise ValueError("choose a valid design and a positive measurement count")
     rng = np.random.default_rng(seed)
     planned = {"uniform": np.linspace(grid[0], grid[-1], n_points),
                "random": rng.uniform(grid[0], grid[-1], n_points)}
@@ -60,6 +63,8 @@ def design(rule, n_points=12, seed=0, grid=np.linspace(-2.2, 2.2, 441)):
         y_obs = np.array([y_new]) if k == 0 else np.append(y_obs, y_new)
         mean, _ = gp_predict(x_obs, y_obs, grid)
         errors.append(float(np.sqrt(np.mean((mean - response(grid))**2))))
+    if return_data:
+        return x_obs, np.array(errors), y_obs
     return x_obs, np.array(errors)
 
 

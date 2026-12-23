@@ -17,8 +17,9 @@ Because the source is known, so is the best possible loss: the entropy of
 the next token given everything before it.  The trained model is compared
 with that bound, position by position.
 
-Run:  python tinylm.py     (trains in about one minute on two cores, prints the
-                            numbers quoted on the slides, writes tinylm.pt)
+Run python tinylm.py in a scratch directory to train from scratch.
+It writes tinylm.pt and prints diagnostics. Results can differ from
+the archived checkpoint used in the slides.
 """
 import math
 
@@ -34,6 +35,8 @@ torch.set_num_threads(2)
 def sample_batch(n, rng, pairs=PAIRS, repeat=0.5):
     """n sequences [n, 2 * pairs] and, for each pair, whether its key was
     seen before in the sequence [n, pairs]."""
+    if n < 1 or pairs < 1 or not 0 <= repeat <= 1:
+        raise ValueError("require positive sample and pair counts and a repeat probability")
     rows = np.arange(n)
     order = np.argsort(rng.random((n, KEYS)), axis=1)    # the new keys, in the order they will appear
     value = rng.integers(0, VALUES, (n, KEYS))           # this sequence's value of every key
@@ -49,20 +52,32 @@ def sample_batch(n, rng, pairs=PAIRS, repeat=0.5):
     return torch.from_numpy(tokens), seen
 
 
-def entropy_floor(pairs=PAIRS, repeat=0.5, samples=20000, seed=1):
-    """The best possible loss (in nats) at every position: the entropy of
-    the next token given the past, averaged over sequences.  Position 0 is
-    the prediction of the first value, and so on; [2 * pairs - 1]."""
-    rng = np.random.default_rng(seed)
-    _, seen = sample_batch(samples, rng, pairs, repeat)
-    used = np.cumsum(~seen, axis=1)                      # distinct keys up to and including pair p
+def entropy_floor(pairs=PAIRS, repeat=0.5):
+    """Exact expected conditional entropies in nats for each shifted target.
+
+    Propagate the distribution of the number of distinct keys. The first
+    key is given, so index 0 predicts the first value. If all keys are in
+    use, the next key must repeat, regardless of the requested probability.
+    """
+    if pairs < 1 or not 0 <= repeat <= 1:
+        raise ValueError("require positive pairs and a repeat probability")
+    mass = np.zeros(KEYS + 1)
+    mass[0] = 1.0
     floor = np.zeros(2 * pairs - 1)
-    for p in range(pairs):
-        floor[2 * p] = np.mean(np.where(seen[:, p], 0.0, math.log(VALUES)))      # the value of pair p
-        if p + 1 < pairs:                                # the key of pair p + 1
-            u = used[:, p]
-            h = -(repeat * np.log(repeat / u) + (1 - repeat) * np.log((1 - repeat) / (KEYS - u)))
-            floor[2 * p + 1] = h.mean()
+    for t in range(pairs):
+        following = np.zeros_like(mass)
+        for u in np.flatnonzero(mass):
+            r = 0.0 if u == 0 else (1.0 if u == KEYS else repeat)
+            # Conditional on u, a key is uniform within its chosen group.
+            if r > 0:
+                floor[2 * t - 1] -= mass[u] * r * math.log(r / u)
+                following[u] += mass[u] * r
+            if r < 1:
+                if t > 0:
+                    floor[2 * t - 1] -= mass[u] * (1 - r) * math.log((1 - r) / (KEYS - u))
+                following[u + 1] += mass[u] * (1 - r)
+                floor[2 * t] += mass[u] * (1 - r) * math.log(VALUES)
+        mass = following
     return floor
 
 
@@ -79,7 +94,8 @@ class Block(nn.Module):
     def forward(self, h):
         x = self.norm1(h)
         scores = self.query(x) @ self.key(x).transpose(1, 2) / math.sqrt(x.shape[-1])
-        future = torch.triu(torch.ones(x.shape[1], x.shape[1], dtype=torch.bool), diagonal=1)
+        future = torch.triu(torch.ones(x.shape[1], x.shape[1], dtype=torch.bool, device=x.device),
+                            diagonal=1)
         self.weights = torch.softmax(scores.masked_fill(future, -torch.inf), dim=-1)   # kept for inspection
         h = h + self.out(self.weights @ self.value(x))
         return h + self.mlp(self.norm2(h))
@@ -93,7 +109,9 @@ class TinyLM(nn.Module):
         self.norm, self.head = nn.LayerNorm(d), nn.Linear(d, VOCAB)
 
     def forward(self, tokens):
-        h = self.token(tokens) + self.position(torch.arange(tokens.shape[1]))
+        if tokens.shape[1] > self.position.num_embeddings:
+            raise ValueError("input exceeds the position table")
+        h = self.token(tokens) + self.position(torch.arange(tokens.shape[1], device=tokens.device))
         for block in self.blocks:
             h = block(h)
         return self.head(self.norm(h))                   # logits for the next token, at every position
@@ -133,6 +151,8 @@ def lookup_accuracy(model, pairs=PAIRS, n=4000, seed=5):
         p = torch.softmax(model(tokens[:, :-1]), dim=-1)[:, 0::2]        # predictions of the values
     confidence, answer = p.max(dim=-1)
     mask = torch.from_numpy(seen)
+    if not mask.any():
+        raise ValueError("no repeated keys in this sample")
     right = (answer == tokens[:, 1::2])[mask].float().mean().item()
     return right, confidence[mask].mean().item()
 

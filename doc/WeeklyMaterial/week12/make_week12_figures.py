@@ -1,10 +1,10 @@
 """Experiments and figures of the week 12 lecture (FYS4425/9425, spring 2027).
 
 Run:  python make_week12_figures.py
-Trains the small language model (about one minute on two cores), runs all
-experiments, writes week12_*.pdf for the slides and tinylm.pt, and prints
-the numbers quoted on the slides.  The same functions are used, verbatim,
-in week12.ipynb.
+Run in a scratch directory. This trains a new model and writes
+week12_*.pdf and tinylm.pt. To reproduce the archived lookup panels,
+pass compound.load_model(path) with the archived checkpoint path to
+figure_attention and experiment_context. The notebook trains from scratch.
 """
 import math
 
@@ -33,7 +33,7 @@ def figure_training(model, log, floor, save=None):
     axes[0].semilogy(log[:, 0], log[:, 2], color=RED, lw=1.4, label="values of repeated keys")
     axes[0].axhline(floor.mean(), color=BLUE, lw=0.8, ls=":")
     axes[0].text(log[-1, 0], floor.mean() * 0.72, "entropy of the source", color=BLUE, fontsize=7.5, ha="right")
-    axes[0].set_xlabel("training step (128 sequences each)")
+    axes[0].set_xlabel("optimizer step (128 sequences per batch)")
     axes[0].set_ylabel("cross-entropy (nats)")
     axes[0].set_title("(a) next-token training", fontsize=9)
     axes[0].legend(frameon=False, fontsize=7.5)
@@ -44,8 +44,8 @@ def figure_training(model, log, floor, save=None):
     axes[1].plot(position[~values], floor[~values], color=GREY, lw=3, alpha=0.4, label="best possible (entropy)")
     axes[1].plot(position[values], measured[values], "o", color=RED, ms=4, label="the model: values")
     axes[1].plot(position[~values], measured[~values], "s", color=BLUE, ms=4, label="the model: keys")
-    axes[1].set_ylim(0, 3.8)
-    axes[1].set_xlabel("position of the predicted token")
+    axes[1].set_ylim(0, max(4.2, measured.max() + 0.6))
+    axes[1].set_xlabel("predicted position (zero-based)")
     axes[1].set_ylabel("cross-entropy (nats)")
     axes[1].set_title("(b) fresh sequences: the model against the source", fontsize=9)
     axes[1].legend(frameon=False, fontsize=7.5, ncol=3, loc="upper center")
@@ -89,8 +89,8 @@ def figure_attention(model, save=None, seed=3):
 
 
 def attention_summary(model, n=2000, seed=9):
-    """At a repeated key, the mean weight of layer 2 on the value which
-    followed the earlier occurrence of that key (most recent one)."""
+    """At a repeated key, the mean weight of layer 2 on the positions
+    of all values that previously followed that key, summed per query."""
     tokens, seen = sample_batch(n, np.random.default_rng(seed))
     with torch.no_grad():
         model(tokens)
@@ -122,8 +122,8 @@ def figure_context(lengths, by_length, recalls, once, retry, save=None):
     axes[0].plot(2 * lengths, 100 * by_length[:, 1], color=RED, lw=1.4, marker="o", ms=3, ls="--",
                  label="mean confidence")
     axes[0].axvline(LENGTH, color=GREY, lw=0.8, ls=":")
-    axes[0].text(LENGTH + 0.6, 52, "length seen in training", fontsize=7.5, color=GREY)
-    axes[0].set_ylim(50, 102)
+    axes[0].text(LENGTH + 0.6, 35, "training length", fontsize=7.5, color=GREY)
+    axes[0].set_ylim(0, 105)
     axes[0].set_xlabel("length of the sequence (tokens)")
     axes[0].set_ylabel("values of repeated keys (%)")
     axes[0].set_title("(a) longer contexts than the model was trained on", fontsize=9)
@@ -177,13 +177,13 @@ if __name__ == "__main__":
     torch.save(model.state_dict(), "tinylm.pt")
     print(f"Loss on fresh sequences {loss_by_position(model).mean():.4f}; entropy of the source {floor.mean():.4f};"
           f" uniform guessing {math.log(VOCAB):.4f}")
-    first = int(log[np.argmax(log[:, 2] < 0.1), 0])
-    print(f"The loss on the values of repeated keys is below 0.1 from step {first}")
+    low = log[log[:, 2] < 0.1, 0]
+    print("First logged repeated-value loss below 0.1:", int(low[0]) if len(low) else "none")
     figure_training(model, log, floor, "week12_training.pdf")
     tokens, seen, labels = example_sequence()
     print("Example sequence:", " ".join(labels))
     print("  repeated keys at positions", (2 * np.flatnonzero(seen)).tolist())
-    print(f"Layer 2, at a repeated key: mean attention on the value of its earlier occurrence "
+    print(f"Layer 2, at a repeated key: mean attention mass on all earlier matching values "
           f"{attention_summary(model):.3f}")
     figure_attention(model, "week12_attention.pdf")
     lengths, by_length, recalls, once, retry = experiment_context(model)

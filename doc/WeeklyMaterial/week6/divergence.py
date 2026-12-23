@@ -6,18 +6,16 @@
 
        w <- w + alpha (gamma 2w - w) = w [1 + alpha (2 gamma - 1)],
 
-   which grows without bound for gamma > 1/2, although the true values are
-   zero and w = 0 represents them exactly.  If the second state is updated
-   too, as often as it is visited, the iteration converges.
+   which grows in magnitude for gamma > 1/2, alpha > 0 and nonzero w.
+   Also updating the second state multiplies each iterate by a further
+   factor 1 - 4 alpha, stabilizing this example at alpha = 0.1.
 
 2. Baird's counterexample (1995): seven states, eight weights, all rewards
    zero.  The target policy always jumps to the seventh state; the behavior
    policy does so with probability 1/7.  Semi-gradient off-policy TD(0),
-   even with exact expected updates, diverges.  With data from the target
-   policy itself it converges.
-
-Both have function approximation, bootstrapping and off-policy updates at the
-same time; remove any one of the three and the divergence is gone.
+   even with exact expected updates, diverges.  Under the stationary target distribution
+   only state seven is visited. Its estimate converges to zero at the step
+   size used here. This gives no guarantee for the six unvisited states.
 
 Run:  python divergence.py     (prints the numbers quoted on the slides)
 """
@@ -57,6 +55,8 @@ def baird(gamma=0.99, alpha=0.01, steps=1000, distribution="behavior"):
     distribution="target":   only the seventh state is updated, as under the
         target policy itself.
     Returns the weights after every step, shape [steps + 1, 8]."""
+    if distribution not in ("behavior", "target"):
+        raise ValueError("distribution must be 'behavior' or 'target'")
     phi = baird_features()
     weight = np.full(7, 1 / 7) if distribution == "behavior" else np.eye(7)[6]
     w = np.array([1.0, 1, 1, 1, 1, 1, 10, 1])

@@ -1,0 +1,660 @@
+%% FYS4425/9425, spring 2027.  Week 15, Wednesday May 5, 2027.
+%% Reinforcement learning for language models, and one task for three
+%% agents: the course in three notions; policies which depend on the
+%% history; tokens as actions; from preferences to a reward model and a
+%% policy gradient with a penalty (fine-tuning on human feedback in
+%% miniature); the oscillator with an instruction in words, solved by a
+%% reinforcement-learning agent, a model-based agent and a scientific agent
+%% which uses both as tools.
+%% This week was added after a review of weeks 1 to 14.  It has no lecture
+%% of the first version of the course behind it; it builds on
+%%   WeeklySlides/week3, week6 (policy gradients, PPO), week 11 (the ladder
+%%   of the oscillator), week12 (language models), week14 (the harness)
+%% The figures week15_*.pdf are written by make_week15_figures.py; the same
+%% code is in week15.ipynb.  Every number quoted here is printed by
+%% rlhf.py, scientist.py or make_week15_figures.py.
+%% Build:  pdflatex week15.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\graphicspath{{./}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+\newcommand{\takeaway}[1]{\begin{block}{}#1\end{block}}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\cS}{\mathcal{S}}
+\newcommand{\cA}{\mathcal{A}}
+\newcommand{\vhat}{\hat v}
+\newcommand{\qhat}{\hat q}
+\definecolor{boxblue}{RGB}{225,236,246}
+\definecolor{dblue}{RGB}{0,68,136}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 15: Reinforcement Learning for Language Models, and One Task for Three Agents}
+\subtitle{Tokens as actions, a reward learned from preferences, and a
+  scientific agent for the oscillator\\[3pt]
+  \small FYS4425/9425 Reinforcement Learning and AI Agents for the Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Wednesday May 5, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 15}
+\small
+\textbf{Lecture, Wednesday May 5 (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{The course in three notions,} and the policies which depend
+        on a history
+  \item \textbf{Reinforcement learning for language models:} tokens as
+        actions, a reward model learned from preferences, and a policy
+        gradient with a penalty
+  \item \textbf{One task, three agents:} an instruction in words for the
+        oscillator, solved by reinforcement learning, by a model, and by an
+        agent which uses both as tools and verifies what they deliver
+  \item \textbf{What each week of the course supplied}
+\end{itemize}
+\medskip
+\textbf{Computer lab, Friday May 7:} the notebook of the week
+(\texttt{week15.ipynb}) and its exercises, and work on project 2.
+
+\medskip
+\textbf{Material of the week:} these slides, \texttt{week15.ipynb}, and the
+programs \texttt{rlhf.py} and \texttt{scientist.py} (NumPy only), with
+\texttt{oscillator.py} of week 1. Both examples run locally. The first trains a
+bigram language model. The second uses a fixed rule to choose the
+next controller design.
+\end{frame}
+
+\begin{frame}{The course in three notions}
+\small
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\begin{enumerate}
+  \item \textbf{Learning to act:} reinforcement learning, weeks 1 to 10.
+  \item \textbf{Representing and processing information:} tables, networks
+        (weeks 5 and 6), beliefs (weeks 7 and 8), the transformer (week 12).
+  \item \textbf{Planning, acting and evaluating:} agents, weeks 11 to 14.
+\end{enumerate}
+\textbf{The loop is the same in all three,} and what differs is what
+adapts:
+\begin{center}\scriptsize
+\begin{tabular}{@{}lll@{}}
+\toprule
+what adapts & when & weeks\\
+\midrule
+the weights & in training & 2 to 6, today\\
+a belief, a filter & within an episode & 7 to 9\\
+the context, a memory & within a task & 11, 12\\
+the plan, the tools & between steps & 13, 14, today\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{column}
+\begin{column}{0.45\textwidth}
+\centering
+\begin{tikzpicture}[>=Stealth,font=\footnotesize,
+  box/.style={draw,rounded corners,minimum width=1.6cm,minimum height=0.62cm,fill=boxblue}]
+\node[box] (o) at (90:1.75) {observe};
+\node[box] (r) at (18:1.95) {reason};
+\node[box,fill=red!10] (a) at (-54:1.75) {act};
+\node[box] (e) at (-126:1.75) {evaluate};
+\node[box] (d) at (162:1.95) {adapt};
+\draw[->,thick] (o) -- (r); \draw[->,thick] (r) -- (a); \draw[->,thick] (a) -- (e);
+\draw[->,thick] (e) -- (d); \draw[->,thick] (d) -- (o);
+\end{tikzpicture}
+
+\raggedright
+\medskip
+An agent can adapt with fixed weights: what it has observed changes its
+belief, its context and its plan. Week 3 called these the two loops,
+execution and training.
+\end{column}
+\end{columns}
+\takeaway{Agency is a property of the system and of how it interacts with
+its environment. A table, a network, a transformer and a set of rules have
+all been the policy in this course.}
+\end{frame}
+
+\begin{frame}{A policy which depends on the history}
+\small
+With a Markov state the policy is $\pi(a_t\mid s_t)$. When only observations
+are available, a policy may depend on the entire history,
+\[ \pi(a_t\mid h_t),\qquad h_t=(o_0,a_0,o_1,a_1,\dots,o_t). \]
+For long tasks we often retain a \emph{summary}. What can we keep?
+\begin{center}\scriptsize
+\begin{tabular}{@{}llll@{}}
+\toprule
+summary of $h_t$ & who makes it & example & week\\
+\midrule
+the state itself & physics & $(x_t,v_t)$; $(x_t,x_{t-1})$ if only $x$ is seen & 1\\
+a belief $b_t(s)=p(s\mid h_t)$ & Bayes' rule & the bandit, sensing before committing & 7, 8\\
+the record of measurements & the experiment & a qubit which is measured & 9\\
+a window of tokens, read by attention & a learned model & the language model & 12\\
+a designed state $m_t$ & the builder & plan, budgets, evidence & 12, 14\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item An exact belief can be costly to compute. A window is
+        cheap and forgets. A designed state keeps what the next decision
+        needs, if the designer knew what that is.
+  \item The context of a language model is a truncated history. Its
+        ``memory'' is a summary which the system writes and reads back.
+\end{itemize}
+\takeaway{Partial observation does not go away with a larger model. It
+moves into the question of what is kept.}
+\end{frame}
+
+%% =====================================================================
+\section{Reinforcement learning for language models}
+
+\begin{frame}{Tokens as actions}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+A language model is a policy over tokens (week 12),
+\[ \pi_\theta(x_t\mid x_{<t}),\qquad p_\theta(x_{1:T})=\prod_{t=1}^{T}\pi_\theta(x_t\mid x_{<t}). \]
+Generating a text is an episode of a decision process:
+\begin{center}\scriptsize
+\begin{tabular}{@{}ll@{}}
+\toprule
+state & the text so far, $x_{<t}$\\
+action & the next token $x_t$\\
+transition & append the token: known, deterministic\\
+reward & none during pretraining\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Pretraining is imitation:} maximize the likelihood of a corpus.
+It gives a policy which writes what is \emph{likely}, not what is
+\emph{wanted}.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{Reinforcement learning enters with a reward for the finished
+text} (or for what the text causes):
+\begin{center}\scriptsize
+\begin{tabular}{@{}lll@{}}
+\toprule
+reward from & example & its weakness\\
+\midrule
+preferences & a reward model & not the person\\
+a checker & tests, a proof & what it checks\\
+an outcome & a task succeeds & sparse, late\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Two loops, again.} Inside the model, the actions are tokens and the
+environment is the text. Around the model, the actions are tool calls and
+the environment is the world (weeks 11 to 14). Rewarding trajectories of
+tool calls joins the two, with long horizons and sparse rewards.
+\end{column}
+\end{columns}
+\takeaway{Choosing a token and choosing an action in the world have the same
+mathematics and very different consequences.}
+\end{frame}
+
+\begin{frame}[fragile]{From preferences to a reward, from a reward to a policy}
+\small
+\begin{columns}[T]
+\begin{column}{0.27\textwidth}
+\textbf{1. Preferences.} People do not give numbers reliably. They can say
+which of two texts is better.
+\end{column}
+\begin{column}{0.31\textwidth}
+\textbf{2. A reward model} $r_\phi$ explains the choices (Bradley--Terry):
+\[ P(x\succ y)=\sigma\big(r_\phi(x)-r_\phi(y)\big). \]
+\end{column}
+\begin{column}{0.36\textwidth}
+\textbf{3. A policy gradient with a penalty:}
+\[ \max_\theta\ \E_{x\sim\pi_\theta}\big[r_\phi(x)\big]-\beta\,\mathrm{KL}\big(\pi_\theta\,\|\,\pi_{\text{ref}}\big). \]
+\end{column}
+\end{columns}
+\medskip
+The penalty is a reward of its own, $-\beta\log(\pi_\theta/\pi_{\text{ref}})$
+for every token. We use a policy gradient with a baseline.
+PPO clipping would compare the new policy with the rollout policy.
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{5.7}{6.9}\selectfont]
+x = sample(policy, batch, rng)
+state, action = x[:, :-1], x[:, 1:]                      # the last token, and the token chosen after it
+reward = w[state, action] - beta * np.log(policy[state, action] / reference[state, action])
+to_go = np.cumsum(reward[:, ::-1], axis=1)[:, ::-1]
+advantage = to_go - to_go.mean(axis=0, keepdims=True)
+np.add.at(gradient, (state, action), advantage)          # d log pi(a|s) / d logits[s] = onehot(a) - pi(.|s)
+np.add.at(chosen, state.ravel(), advantage.ravel())
+gradient = (gradient - chosen[:, None] * policy) / (batch - 1)
+\end{lstlisting}
+With $B$ independent texts, subtracting the batch mean and dividing
+the sum by $B-1$ uses each text's \emph{other} $B-1$ texts as a baseline.
+The expected gradient of the log policy vanishes, so differentiating the
+penalty inside the return adds no term in expectation.
+\takeaway{Three learned objects in a row: a policy from imitation, a reward
+from comparisons, a policy from that reward. Each inherits the errors of
+the one before.}
+\end{frame}
+
+\begin{frame}{Example 1: fine-tuning on preferences, in miniature}
+\small
+\begin{columns}[T]
+\begin{column}{0.33\textwidth}
+\footnotesize
+Eight tokens. Of 64 transitions, 46 have probability at least $0.03$.
+Of these, 7 score positively and 9 negatively, once each. Rarer transitions
+cost one point every time.
+\end{column}
+\begin{column}{0.31\textwidth}
+\footnotesize
+\textbf{The reward model:} a weight for every pair, fitted to 300
+comparisons. It predicts $86\%$ of held-out preferences between
+pretrained texts with unequal utility.
+\end{column}
+\begin{column}{0.31\textwidth}
+\footnotesize
+\textbf{Texts.} Pretrained: \texttt{hgggeehaafdachgg}. After fine-tuning
+with $\beta=0$: \texttt{fdgdgdgdgdgdgdgd}. With $\beta=0.5$:
+\texttt{fbchfdgdbeechagg}.
+\end{column}
+\end{columns}
+\begin{center}
+\includegraphics[width=0.74\textwidth]{week15_rlhf.pdf}
+\end{center}
+\vspace{-1ex}
+\begin{columns}[T]
+\begin{column}{0.55\textwidth}
+\scriptsize
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+$\beta$ & $0$ & $0.1$ & $0.2$ & $0.5$ & $1$ & $2$\\
+\midrule
+true utility & $2.07$ & $2.09$ & $2.46$ & $2.72$ & $1.62$ & $0.31$\\
+reward model & $26.7$ & $26.7$ & $26.2$ & $19.9$ & $11.3$ & $7.4$\\
+distinct pairs & $3.3$ & $3.5$ & $4.5$ & $8.3$ & $10.7$ & $11.0$\\
+\bottomrule
+\end{tabular}
+\end{column}
+\begin{column}{0.42\textwidth}
+\footnotesize
+Six languages. Pretrained $-1.04$, direct utility training (600 updates)
+ $3.82$. In panel (a), $\beta=0$: the reward model ends at $26.4$,
+the true utility falls from $3.79$ (step 60) to $2.44$.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[the reward rose, and the text got worse]
+\question{Without the penalty the reward model scores the texts ever
+higher, and the person likes them less after step 60. The policy writes
+\texttt{dgdgdgdg}. The reward model was right in $86\%$ of its
+comparisons. What happened, and what does the penalty do about it?}
+\answer{The policy left the texts on which the reward model was right.
+\begin{itemize}
+  \item A pair contributes to the reader's preference only once.
+        The reward model scores every repetition of \texttt{dg} and \texttt{gd}.
+  \item On the final policy, agreement with the reader drops to
+        $56\%$ of comparisons with unequal utilities.
+  \item KL penalizes departures from the fixed reference. There is
+        no guarantee that the new texts lie within the training data.
+\end{itemize}}
+\takeaway{Check the reward model again on texts from the updated policy.}
+\end{insight}
+
+%% =====================================================================
+\section{One task, three agents}
+
+\begin{frame}{An instruction in words}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{block}{The task}
+Bring the oscillator to rest within five time units while using as little
+effort as possible. Investigate how sensitive the solution is to the
+damping, which is only known to lie between $0.05$ and $0.25$.
+\end{block}
+The oscillator of week 1, $\ddot x=-x-b\,\dot x+f$, with $b=0.15$, a
+force $|f|\le2$ chosen every $0.1$, and the 256 test starts.
+
+\medskip
+\textbf{Made measurable} (the task contract of week 14):
+\begin{itemize}
+  \item \emph{at rest:} $\sqrt{x^2+v^2}\le0.05$ at every sampled time from $5$ to $8$ for all starts,
+  \item \emph{effort:} $\sum_t\Delta t\,f_t^2$, averaged over the starts;
+  \item \emph{sensitivity:} the same for five dampings in the range.
+\end{itemize}
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{Three agents}
+\begin{center}
+\begin{tikzpicture}[>=Stealth,font=\scriptsize,
+  box/.style={draw,rounded corners,minimum width=2.5cm,minimum height=0.62cm,align=center}]
+\node[box,fill=boxblue,minimum width=5.6cm] (s) at (0,0) {agent 3 selects and checks designs};
+\node[box,fill=black!8] (a) at (-1.55,-1.15) {agent 1: learns on\\ the simulator};
+\node[box,fill=black!8] (b) at (1.55,-1.15) {agent 2: computes\\ from the model};
+\node[box,fill=red!10,minimum width=5.6cm] (v) at (0,-2.3) {verifier with fixed tests and new noise seeds};
+\draw[->] (s) -- (a); \draw[->] (s) -- (b);
+\draw[->] (a) -- (a |- v.north); \draw[->] (b) -- (b |- v.north);
+\draw[->] (v.east) -- ++(0.3,0) |- (s.east);
+\end{tikzpicture}
+\end{center}
+\begin{itemize}
+  \item \textbf{Agent 1,} reinforcement learning: a policy gradient on the
+        reward of the course (weeks 3, 6).
+  \item \textbf{Agent 2,} model-based: the regulator for the same reward,
+        from the equations (weeks 2, 11).
+  \item \textbf{Agent 3,} a scientific agent: such designers are its tools.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Agents 1 and 2 solve the problem they were given}
+\small
+The reward of the course is
+$R_{t+1}=-\Delta t\,(x_{t+1}^2+0.1\,v_{t+1}^2+0.02\,f_t^2)$. Both agents
+optimize it, one from experience and one from the model.
+\begin{center}\footnotesize
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+ & gains $(k_x,k_v)$ & at rest after & effort & checks & episodes & needs\\
+\midrule
+agent 1: policy gradient & $(3.82,\ 2.88)$ & $2.9$ & $1.948$ & 3 of 3 & $102\,400$ & a simulator\\
+agent 2: regulator & $(4.84,\ 3.27)$ & $2.3$ & $2.262$ & 3 of 3 & $0$ & the equations\\
+exact arrival, nominal & & $5.0$ & $0.294$ & & & \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item Both meet the deadline in every tested case. Their nominal
+        efforts are $6.63$ and $7.70$ times the exact-arrival reference.
+  \item The coefficient on squared position is fifty times that on
+        squared force. The reward contains no deadline.
+  \item A low running cost rewards early settling. The instruction
+        allows us to use all five time units to reduce the effort.
+\end{itemize}
+\takeaway{Before comparing optimizers, check how the reward treats the deadline.}
+\end{frame}
+
+\begin{frame}{How much effort does the deadline require?}
+\small
+For the nominal dynamics $s_{j+1}=As_j+Bf_j$ and $N=50$, stack the
+forces in $u$. At the deadline
+\[
+  s_N=A^Ns_0+Cu,\qquad C=[A^{N-1}B,\ldots,AB,B].
+\]
+The minimum-norm solution for \emph{exact} arrival at $s_N=0$ is
+\[
+ u_*=-C^\top(CC^\top)^{-1}A^Ns_0.
+\]
+It respects the force limit on the 256 starts. Apply zero force after the
+deadline. What happens if we scale each force by $0.96$?
+\begin{itemize}
+\item Effort scales by $0.96^2$. Its mean drops from $0.294$ to $0.271$.
+\item Over all sampled times from $5$ to $8$ and all starts, the largest
+      radius is $0.04882$, within the tolerance $0.05$.
+\end{itemize}
+\takeaway{Exact arrival gives a useful benchmark. A feasible cheaper plan
+rules it out as a lower bound for the nominal tolerance task.}
+\end{frame}
+
+\begin{frame}[fragile]{Agent 3: design, verify, diagnose, choose a remedy}
+\small
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{5.6}{6.7}\selectfont]
+def diagnose(candidate, benchmark):
+    """What is wrong with a verified candidate, in one of a few words."""
+    passed = {check: verdict[0] for check, verdict in candidate.verdicts.items()}
+    if not passed["nominal"]:
+        return "misses the deadline"
+    if not passed["damping"]:
+        return "no feedback" if candidate.plan is not None else "tuned at one damping"
+    if benchmark is None:
+        return "benchmark unknown"
+    if not passed["noise"]:
+        return "amplifies noise" if np.abs(candidate.gains).max() > 10 else "no margin"
+    return "wasteful" if candidate.verdicts["nominal"][2] > 1.15 * benchmark else "accept"
+\end{lstlisting}
+\vspace{-1.5ex}
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{5.6}{6.7}\selectfont]
+REMEDY = {"start": "learn",                         # begin with what the course has: the reward and its two solvers
+          "benchmark unknown": "plan",              # compute a reference
+          "no feedback": "feedback",                # act on what is measured
+          "tuned at one damping": "robust feedback",
+          "no margin": "replan",                    # combine the plan with feedback
+          "wasteful": "replan",
+          "amplifies noise": "guard"}               # bound the gains
+\end{lstlisting}
+\vspace{-1ex}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\footnotesize
+\textbf{The loop} is that of week 14: call a designer, verify its candidate
+at nominal damping, on a five-point grid, then on that grid with
+sensor noise $0.01$. Tuning uses at most three damping values. The
+diagnosis selects the next tool or stops the search.
+\end{column}
+\begin{column}{0.47\textwidth}
+\footnotesize
+\textbf{Where a language model would sit:} in these twenty lines. The
+diagnosis and the remedy are judgment. The criteria, the seven tools (all
+numerical) and the verifier are software.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Example 2: the record of agent 3}
+\small
+\begin{lstlisting}[language={},columns=fixed,keepspaces=true,basicstyle=\ttfamily\fontsize{5.2}{6.4}\selectfont]
+   candidate                                            effort  nominal   damping   noise     diagnosis
+ 1 policy gradient on the reward of the course          1.948   pass 2.9  pass 3.1  pass 3.3  benchmark unknown
+ 2 regulator for the reward of the course               2.262   pass 2.3  pass 2.9  pass 3.1  benchmark unknown
+ 3 plan of least effort, played back                    0.294   pass 5.0  FAIL inf  FAIL inf  no feedback
+ 4 fixed gains tuned at the nominal damping             0.638   pass 4.7  FAIL 5.6  FAIL 5.7  tuned at one damping
+ 5 fixed gains tuned over the range                     0.688   pass 4.1  pass 4.7  pass 5.0  wasteful
+ 6 replanning at every decision                         0.294   pass 5.0  pass 5.0  FAIL inf  amplifies noise
+ 7 replanning, arrival at 4.6, horizon at least 10      0.329   pass 4.8  pass 4.8  pass 5.0  accept
+\end{lstlisting}
+\vspace{-1ex}
+\begin{center}
+\includegraphics[width=0.74\textwidth]{week15_agents.pdf}
+\end{center}
+\vspace{-1ex}
+\footnotesize
+Times give the latest settling time in each test. An infinite value
+means a violation at the final step. Candidate 7 uses $0.329$ at nominal
+damping, $1.12$ times the exact-arrival benchmark. Its largest tested
+mean effort is $0.445$. The designs use $4\,011\,264$ simulated episodes.
+Delays, other force limits and new starts remain untested.
+\end{frame}
+
+\begin{insight}[nobody asked about noise]
+\question{Candidate 6 replans at every decision. It matches the nominal
+benchmark and passes the damping grid with exact measurements. At a
+sensor noise of $0.005$ it uses an effort of $3.81$ and violates the
+tolerance. Why does replanning become so sensitive to noise?}
+\answer{Its last plans span two decisions, and a plan to reach rest in two
+decisions has gains of $99$.
+\begin{itemize}
+  \item A plan which must arrive exactly, and soon, multiplies whatever
+        it is told about the state. Candidate 7 aims for $4.6$ and never
+        plans fewer than ten decisions ahead: its largest gain is $4.4$,
+        for $12\%$ more nominal effort than the exact plan.
+  \item The instruction named one uncertainty. A list of what was
+        \emph{assumed} (perfect sensors, no delay, this force limit)
+        belongs to the contract, and the cheapest of them should be tested.
+        Here the test was one more line in the verifier.
+\end{itemize}}
+\takeaway{Check sensitivity to measurement errors before selecting a controller.}
+\end{insight}
+
+\begin{frame}{What the third agent added}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{center}\scriptsize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & agent 1 & agent 2 & agent 3\\
+\midrule
+objective & reward & reward & instruction\\
+knows & simulator & equations & both\\
+effort & $1.95$ & $2.26$ & $0.33$\\
+at rest in time & yes & yes & yes\\
+checks in design & -- & -- & $b$, noise\\
+designs tried & 1 & 1 & 7\\
+checks by agent 3 & 3 & 3 & 21 total\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{It added no solver.} Every number in its record was computed by a
+method of weeks 2 to 6, or by a search.
+
+\medskip
+\textbf{Four choices} define the search. Translate the task into tests,
+compute a nominal benchmark, choose the next method from the failure
+and stop at acceptance or at the budget limit.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{Decisions on two levels}
+\begin{itemize}
+  \item Below, at every $0.1$: which force. A policy, a regulator or a plan
+        decides, thousands of times, and can be optimized.
+  \item Above, seven times: which objective, which method, which check.
+        Too few decisions to learn from, each of them costly, and judged
+        only by a verifier.
+\end{itemize}
+Here a language model is useful, and its errors are cheap to catch: a
+wrong remedy gives a candidate which fails a check.
+
+\medskip
+\textbf{What must stay outside the model:} the criteria, the verifier and
+its cases, the record, and the list of what was not tested.
+\end{column}
+\end{columns}
+\takeaway{A scientific agent is worth what its verifier is worth. With a
+weak verifier, candidate 6 would have been the answer.}
+\end{frame}
+
+\begin{frame}{What each week supplied}
+\small
+\begin{center}\scriptsize
+\begin{tabular}{@{}lll@{}}
+\toprule
+week & subject & in the two examples of today\\
+\midrule
+1 & the loop, the reward as a specification & the reward of the course was not the instruction\\
+2 & Bellman equations, dynamic programming & the regulator and the plans of agent 2\\
+3, 6 & policy gradients, PPO, continuous actions & agent 1; fine-tuning a language model; the KL penalty\\
+4, 5 & temporal differences, value networks & credit for a reward at the end of a text\\
+7, 8 & beliefs, the value of information & summaries of a history; which check is worth running\\
+9 & quantum control, policies on a record & $\pi(a\mid h_t)$; robust pulses and their price\\
+10 & constraints, offline learning & pessimism where there is no data: the penalty $\beta$\\
+11 & from reinforcement learning to agents & a tool call as an action; rewards which can be gamed\\
+12 & language models, compound systems & tokens as actions; the model as one component\\
+13 & tools for discovery, validation & criteria before code; a verifier independent of the proposer\\
+14 & building agents & contract, tools, record, stopping rule of agent 3\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Transformers} took half of one lecture (week 12), and that is
+deliberate. What an agent needs from them is the interface: tokens, a
+policy over the next token, a finite context, and how the policy was
+trained.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{Reinforcement learning} came first because it supplies the
+language for everything after it: state and observation, action, feedback,
+policy, horizon, and the difference between an objective and its proxy.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Summary of week 15}
+\small
+\begin{itemize}
+  \item \textbf{One loop, and four things which can adapt:} weights, a
+        belief, a context, a plan. Every agent acts on a summary of its
+        history, and the summary is a design decision.
+  \item \textbf{A language model is a policy over tokens.} Pretraining is
+        imitation. A reward learned from 300 comparisons and a policy
+        gradient raised the true utility from $-1.04$ to $2.72$ (with a
+        penalty $\beta=0.5$).
+  \item \textbf{Without the penalty the reward model reported $26.7$ and
+        the utility was $2.07$,} with texts which repeat one pair. The
+        reward model agrees with $86\%$ of held-out preferences on
+        pretrained texts and $56\%$ on texts from this new policy.
+  \item \textbf{Two controllers optimized a running reward.} Their
+        efforts exceeded six times the exact-arrival benchmark.
+        A third agent tried seven designs and ran 21 checks. It selected
+        a controller at $1.12$ times the nominal benchmark.
+  \item \textbf{Short-horizon replanning failed} when we included sensor noise.
+  \item \textbf{In both examples the proxy was optimized and the purpose
+        was missed,} and in both the remedy was outside the optimizer.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Computer lab Friday May 7, and the remaining weeks}
+\small
+\textbf{In the lab} (\texttt{week15.ipynb}), and work on project 2:
+\begin{itemize}
+  \item Exercise 1: stop the fine-tuning early, and choose the step with
+        held-out comparisons. Compare with the penalty.
+  \item Exercise 2: fit five reward models to resampled comparisons and
+        subtract their disagreement from the reward (week 8). Does the
+        policy still collapse?
+  \item Exercise 3: give the reward model a feature for repetition. How
+        many comparisons does it need?
+  \item Exercise 4: let the sensor report the state one decision late.
+        Which remedy does agent 3 need?
+  \item Exercise 5: estimate the damping from the first ten decisions
+        (week 7) and replan with the estimate. How much effort is saved at
+        a damping of $0.05$?
+  \item Exercise 6: train agent 1 on a reward which expresses the
+        instruction, with fixed gains.
+  \item Exercise 7: replace \texttt{diagnose} and \texttt{REMEDY} by a
+        language model. Keep the verifier.
+\end{itemize}
+\textbf{Reading:} Christiano et al., \emph{Deep reinforcement learning from
+human preferences}, arXiv:1706.03741; Ouyang et al., \emph{Training language
+models to follow instructions with human feedback}, arXiv:2203.02155; Gao et
+al., \emph{Scaling laws for reward model overoptimization}, arXiv:2210.10760.
+
+\medskip
+\textbf{The remaining weeks:} responsible agents and the agentic future,
+the summary of the course, and project 2.
+\end{frame}
+
+\end{document}

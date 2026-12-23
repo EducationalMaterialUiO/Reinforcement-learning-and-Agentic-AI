@@ -1,0 +1,867 @@
+%% FYS4425/9425, spring 2027.  Week 12, Wednesday April 14, 2027.
+%% Introduction to agentic AI: how a language model works (autoregressive
+%% modelling, attention, a small transformer trained on a language with a
+%% known entropy, in-context learning, decoding), compound AI systems (a
+%% model with retrieval and a retry rule), the agent loop (state,
+%% objectives, actions, planning, execution boundary, termination),
+%% compounding errors and verifiers, multi-agent systems, applications,
+%% evaluation and safety.
+%% Sources (all in doc/BookML/FYS4425 of the MachineLearning repository):
+%%   LectureSlides/Lecture 11 - Intro to Agentic AI.pdf
+%%   Notebooks/week11.ipynb  (introduction to agentic AI, first version of
+%%                            the course)
+%% The figures week12_*.pdf are written by make_week12_figures.py; the same
+%% code is in week12.ipynb.  Every number quoted here is printed by
+%% tinylm.py, compound.py, reliability.py or make_week12_figures.py.
+%% Build:  pdflatex week12.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\graphicspath{{./}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+\newcommand{\takeaway}[1]{\begin{block}{}#1\end{block}}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\cS}{\mathcal{S}}
+\newcommand{\cA}{\mathcal{A}}
+\newcommand{\vhat}{\hat v}
+\newcommand{\qhat}{\hat q}
+\definecolor{boxblue}{RGB}{225,236,246}
+\definecolor{dblue}{RGB}{0,68,136}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 12: Introduction to Agentic AI}
+\subtitle{Language models, compound systems, and the agent loop with a
+  model in it\\[3pt]
+  \small FYS4425/9425 Reinforcement Learning and AI Agents for the Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Wednesday April 14, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 12}
+\small
+\textbf{Lecture, Wednesday April 14 (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{How a language model works:} next-token prediction,
+        attention, and a small transformer which we train and take apart
+  \item \textbf{What such a model can and cannot do:} learning from the
+        context, decoding, and behavior outside the training distribution
+  \item \textbf{Compound AI systems:} the model with retrieval, tools,
+        memory and verification around it
+  \item \textbf{The agent loop:} state, objectives, actions, planning, the
+        execution boundary, termination and oversight
+  \item \textbf{Long trajectories and several agents:} how errors compound,
+        and what verifiers and committees can and cannot repair
+  \item \textbf{Applications, evaluation and safety}
+\end{itemize}
+\medskip
+\textbf{Computer lab, Friday April 16:} the notebook of the week
+(\texttt{week12.ipynb}) and its exercises, and work on project 2.
+
+\medskip
+\textbf{Material of the week:} these slides, \texttt{week12.ipynb}, and the
+programs \texttt{tinylm.py} and \texttt{compound.py} (PyTorch) and
+\texttt{reliability.py} (NumPy). The notebook trains a new model.
+\texttt{tinylm.pt} holds the archived weights.
+\end{frame}
+
+\begin{frame}{Where we are}
+\small
+Last week an agent was a loop around a model: outputs interpreted as
+actions, executed, and the results fed back. The policies in the loop were
+a few lines of Python. Today the model itself:
+\begin{itemize}
+  \item what a language model computes, and why it can serve as a policy;
+  \item what must be built around it before it can act;
+  \item how the notions of reinforcement learning describe the result.
+\end{itemize}
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+ & a language model & an agentic system\\
+\midrule
+input & a finite context of tokens & observations, state, goal, constraints\\
+output & a distribution over the next token & a typed action, or a final result\\
+memory & the parameters and the context & explicit working and persistent state\\
+environment & not part of the model & tools, software, people, laboratories\\
+feedback & the next-token loss, in training & results of execution, tests, the task\\
+\bottomrule
+\end{tabular}
+\end{center}
+We cannot train a large model in this course. We can train a small one on
+a language whose statistics we know exactly, and ask of it the questions
+one would ask of a large one.
+\takeaway{A model alone is a conditional distribution. Agentic AI begins
+when that distribution is embedded in an explicit process with state,
+tools, feedback and a stopping rule.}
+\end{frame}
+
+%% =====================================================================
+\section{How a language model works}
+
+\begin{frame}{Next-token prediction}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+A text is a sequence of tokens $x_{1:T}$ (words, parts of words, symbols).
+An autoregressive model factorizes its probability,
+\[ p_\theta(x_{1:T})=\prod_{t=1}^{T}p_\theta(x_t\mid x_{<t}), \]
+and is trained by minimizing the negative log-likelihood of a corpus,
+\[ L(\theta)=-\frac1N\sum_{n}\sum_{t}\log p_\theta\big(x_t^{(n)}\mid x_{<t}^{(n)}\big). \]
+$N$ counts targets. Mean conditional entropy is the population lower bound.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{Generation is a recurrence over the context}
+\[ z_t=f_\theta(x_{<t}),\quad p_t=\mathrm{softmax}(z_t/\tau),\quad x_t\sim p_t \]
+Append one token and repeat.
+\begin{itemize}
+  \item The temperature $\tau$ changes the entropy of the choice: $\tau\to0$
+        is greedy, large $\tau$ is diverse.
+  \item The loop ends at a stop token, a length limit, or an external
+        condition. The model does not know whether a task is completed.
+\end{itemize}
+\end{column}
+\end{columns}
+\textbf{Tokens are the interface.} Cost and context length are counted in
+tokens, and numbers or formulas may be split without regard to meaning.
+\takeaway{The context is the observation and the next token is the action. The language model supplies a policy over tokens.}
+\end{frame}
+
+\begin{frame}[fragile]{The transformer: attention with a causal mask}
+\small
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+Each token $i_t$ becomes a vector, with its position added:
+$h_t^{(0)}=e_{i_t}+p_t$. A block then mixes the vectors of the sequence:
+\[ \mathrm{Attn}(Q,K,V)=\mathrm{softmax}\Big(\frac{QK^\top}{\sqrt{d}}+M\Big)V, \]
+where $Q=HW_Q$, $K=HW_K$, $V=HW_V$.
+Set $M_{ij}=-\infty$ for $j>i$ and $M_{ij}=0$ otherwise.
+
+\medskip
+Row $i$ attends to positions $j\le i$, including its own token.
+The output at $i$ predicts $x_{i+1}$. A feed-forward network follows.
+Both sublayers use residual connections and normalization.
+\end{column}
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{5.7}{6.9}\selectfont]
+x = self.norm1(h)
+scores = self.query(x) @ self.key(x).transpose(1, 2) / math.sqrt(x.shape[-1])
+future = torch.triu(torch.ones(x.shape[1], x.shape[1], dtype=torch.bool, device=x.device),\n                    diagonal=1)
+self.weights = torch.softmax(scores.masked_fill(future, -torch.inf), dim=-1)   # kept for inspection
+h = h + self.out(self.weights @ self.value(x))
+return h + self.mlp(self.norm2(h))
+\end{lstlisting}
+The two blocks in \texttt{tinylm.py} each have a single head with
+64-dimensional vectors. The model has $111\,936$ parameters.
+\end{column}
+\end{columns}
+\medskip
+\takeaway{The mask is what makes training efficient (all positions of a
+sequence are trained at once) and generation consistent (a token never
+depended on its future).}
+\end{frame}
+
+\begin{frame}{Example 1: a language whose entropy we know}
+\small
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\textbf{The language.} A sequence of 12 pairs of a key and a value,
+\[ k_1\,v_1\;k_2\,v_2\;k_3\,v_3\;\dots \]
+with 32 keys and 32 values. After the first key, a fair coin chooses
+the used or unused set. Draw uniformly within the chosen set.
+
+\smallskip
+Each sequence uses fresh uniform values. A repeated key keeps the value it had earlier in this sequence.
+
+\smallskip
+\textbf{The bound.} Given the first key, mean conditional entropy is $2.368$ nats per target. Uniform guesses cost $\ln64=4.159$.
+\end{column}
+\begin{column}{0.5\textwidth}
+\centering
+\includegraphics[width=0.74\textwidth,trim=0 0 357 0,clip]{week12_training.pdf}
+
+\raggedright
+\begin{itemize}
+  \item The fresh 2000-step run scores $2.3967$ nats on test data.
+  \item The saved \texttt{tinylm.pt} scores $2.3972$.
+        Its results are used in the following slides.
+  \item The notebook retrains the model, so the numbers can vary.
+\end{itemize}
+\end{column}
+\end{columns}
+\takeaway{A repeated key has zero value uncertainty given its history.
+The loss for these targets can fall far below the average.}
+\end{frame}
+
+\begin{frame}{Computing the conditional entropy}
+\small
+Let $u$ be the number of distinct keys so far and $r=1/2$ the repeat
+probability. For $1\le u<32$, each used key has probability $r/u$.
+Each new key has probability $(1-r)/(32-u)$. Thus
+\[
+  H_K(u)=-r\ln(r/u)-(1-r)\ln((1-r)/(32-u)).
+\]
+\begin{itemize}
+  \item The first key is given and its value costs $\ln32$ nats.
+  \item A later key costs $H_K(u)$ on average at a given $u$. The
+        value is deterministic for a repeat, uniform for a new key.
+        Its expected entropy is $(1-r)\ln32$.
+  \item Start at $u=1$. Each repeat keeps $u$ fixed and each new key
+        increases $u$ by one. Propagate these probabilities over the
+        remaining 11 pairs and average over all 23 targets.
+\end{itemize}
+\medskip
+\texttt{entropy\_floor()} gives $2.368003$ nats per target. This is a
+population bound. A finite test average can fluctuate.
+\end{frame}
+
+\begin{frame}{What the attention maps suggest}
+\small
+\centering
+\includegraphics[width=0.73\textwidth]{week12_attention.pdf}
+
+\raggedright
+\begin{itemize}
+  \item In layer 1 many value positions attend to their preceding key.
+  \item In layer 2 a repeated key (red) can attend to all the values
+        following its earlier occurrences. Their combined attention mass
+        averages $0.978$ over repeated queries.
+\end{itemize}
+\takeaway{Test the lookup hypothesis by changing one earlier value and
+checking the output. Attention alone cannot establish causation.}
+\end{frame}
+
+\begin{insight}[where is the knowledge?]
+\question{Repeated keys are answered correctly throughout a test sample of
+fresh 24-token sequences. Each sequence draws a new assignment of values.
+Where is the information needed to solve this task?}
+\answer{In two places, and they must be kept apart.
+\begin{itemize}
+  \item The \emph{parameters} support a general lookup procedure.
+        They remain fixed during inference.
+  \item The \emph{context} holds the facts of this sequence. Changing the
+        context changes the answer without changing a single parameter:
+        learning in context is inference, not training.
+  \item Without the queried key, its value is independent of the context
+        and uniform. The best possible expected accuracy is $1/32$.
+        The model's own predicted probabilities need only approximate
+        this distribution.
+\end{itemize}}
+\takeaway{Retrieval can supply missing evidence. Its value depends on
+what the retriever finds and how the model uses it.}
+\end{insight}
+
+\begin{frame}{Decoding, long contexts, and contradictions}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\centering
+\includegraphics[width=\textwidth,trim=0 0 357 0,clip]{week12_context.pdf}
+
+\raggedright
+At 24, 32 and 64 tokens, repeated-key accuracy is $100\%$, $91\%$ and
+$64\%$. These averages include the familiar prefix. Training updates
+position vectors 0 through 22 only.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{Temperature.} The value of a repeated key, sampled at temperature
+$\tau$:
+\begin{center}\footnotesize
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+$\tau$ & $0$ & $0.5$ & $1$ & $2$ & $4$\\
+\midrule
+right & $100\%$ & $100\%$ & $99.7\%$ & $77\%$ & $20.5\%$\\
+\bottomrule
+\end{tabular}
+\end{center}
+At $\tau=0$ we use the argmax. Other entries are expected accuracies.
+
+\medskip
+\textbf{A contradiction in the context.} A key is given one value, later
+another, and then asked for. The model gives the \emph{first} value a
+probability of $0.76$, the later one $0.20$. It was never trained on
+contradictions. This preference can depend on the training run.
+\end{column}
+\end{columns}
+\medskip
+\takeaway{Measure length and conflict effects separately from the
+choice of sampling temperature.}
+\end{frame}
+
+\begin{frame}{From a pretrained model to an assistant}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Pretraining} on a very large corpus gives representations which
+support language, code and adaptation to new tasks. The objective is
+likelihood: not truth, not completion of a task, not calibration.
+
+\medskip
+\textbf{Post-training} shapes the policy: supervised tuning on
+instructions, then optimization against preferences. With a learned reward
+model $r_\phi$,
+{\footnotesize\[ \max_\theta\ \E_{y\sim\pi_\theta}\big[r_\phi(x,y)\big]-\beta\,\mathrm{KL}\big(\pi_\theta\,\|\,\pi_{\text{ref}}\big), \]}
+a policy-gradient problem with a trust region: the PPO of week 3. Week 15
+works it out on a small model.
+
+\medskip
+\textbf{In-context learning} changes the input, not $\theta$.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{The context is finite working state}
+{\footnotesize\[ L_{\text{instr}}+L_{\text{state}}+L_{\text{evid}}+L_{\text{tools}}+L_{\text{out}}\le C \]}
+Long contexts cost, and relevant items may be present but unused.
+
+\medskip
+{\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+useful to an agent & to be controlled\\
+\midrule
+reads mixed observations & unsupported claims\\
+writes code and calls & outputs vary\\
+adapts from examples & not calibrated\\
+plans in language & no notion of ``done''\\
+\bottomrule
+\end{tabular}}
+\end{column}
+\end{columns}
+\takeaway{Reinforcement learning enters twice: in the post-training of the
+model, and as the language for the loop we build around it.}
+\end{frame}
+
+%% =====================================================================
+\section{Compound AI systems}
+
+\begin{frame}{From a model to a compound system}
+\small
+A compound AI system solves a task with several components: model calls,
+retrievers, tools, memory, verifiers, ordinary software. The forms differ
+in who decides the next step:
+\begin{center}\footnotesize
+\begin{tabular}{lll}
+\toprule
+form & who controls the path & example\\
+\midrule
+one model call & nobody: one fixed call & summarize a given document\\
+deterministic workflow & software fixes every transition & extract, validate, store\\
+workflow with routing & the model chooses a branch & classify a request\\
+agent & the model chooses the next action, repeatedly & investigate, test, revise\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{columns}[T]
+\begin{column}{0.32\textwidth}
+\textbf{Retrieval}
+{\footnotesize\[ p(y\mid q)\approx\sum_{z}p_\eta(z\mid q)\,p_\theta(y\mid q,z) \]}
+It can fail in the query, the store, the ranking, and the use of what was
+found.
+\end{column}
+\begin{column}{0.32\textwidth}
+\textbf{Tools}
+
+The model proposes a call. The runtime validates the schema, checks the
+permission, executes, and returns a typed result. No text of a model is an
+action by itself.
+\end{column}
+\begin{column}{0.32\textwidth}
+\textbf{Verification}
+Tests, type checkers, simulators, measurements, review. A second opinion of
+the same model is not independent evidence.
+\end{column}
+\end{columns}
+\takeaway{The model is a component. The performance belongs to the system,
+and so do the guarantees.}
+\end{frame}
+
+\begin{frame}[fragile]{Example 2: the small model inside a system}
+\small
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+A world of 32 facts (a value for every key). The context of the model
+uses 11 pairs and the question by design. We compare
+\begin{itemize}
+  \item \emph{model alone:} the fact is not in the context;
+  \item \emph{retrieval:} a retriever puts the fact into the context, among
+        ten others;
+  \item \emph{imperfect:} it misses, or returns a fact which is out of date;
+  \item \emph{retry:} a controller retrieves again if the model gives its
+        answer a probability below $1/2$, up to three calls in total.
+\end{itemize}
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{5.7}{6.9}\selectfont]
+keys, values = build_context(facts[index], key[index], rng, hit, old)
+answer[index], confidence[index] = ask(model, keys, values, key[index])
+calls[index] += recall > 0
+todo[index] = confidence[index] < threshold
+\end{lstlisting}
+\end{column}
+\begin{column}{0.5\textwidth}
+\centering
+\includegraphics[width=\textwidth,trim=363 0 0 0,clip]{week12_context.pdf}
+
+\raggedright
+\begin{center}\footnotesize
+\begin{tabular}{@{}lcc@{}}
+\toprule
+system & right & calls\\
+\midrule
+model alone & $2.9\%$ & $0$\\
+retrieval, perfect & $100\%$ & $1$\\
+retrieval, misses $30\%$ & $72.0\%$ & $1$\\
+\quad with retry & $97.5\%$ & $1.37$\\
+retrieval, $10\%$ out of date & $90.4\%$ & $1$\\
+\quad with retry & $90.4\%$ & $1.00$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{A calculation for the retry controller}
+\small
+Suppose a call retrieves a correct fact with probability $0.7$.
+Assume calls are independent, every miss is detected, and every hit
+is copied correctly. With at most three calls,
+\[
+   P(\text{at least one hit})=1-0.3^3=0.973,
+   \qquad E[N]=1+0.3+0.3^2=1.39 .
+\]
+\begin{itemize}
+  \item The second call is paid for only when the first call misses.
+        A third call requires two misses.
+  \item Guessing uniformly if all three calls miss adds $0.3^3/32$.
+        Expected accuracy is about $97.38\%$.
+  \item In 4000 simulated questions, thresholding the model's confidence
+        gave $97.5\%$ accuracy at 1.37 calls per question.
+\end{itemize}
+\medskip
+What changes if the retriever repeatedly serves the same stale record?
+\end{frame}
+
+\begin{insight}[the retry repairs one failure and not the other]
+\question{When the retriever misses in $30\%$ of the cases, the retry rule
+raises the accuracy from $72\%$ to $97.5\%$ with $0.37$ extra calls. When
+$10\%$ of the retrieved facts are out of date, it changes nothing: $90.4\%$,
+and not a single extra call. Why?}
+\answer{The two failures look different from inside the model.
+\begin{itemize}
+  \item \emph{Missing evidence:} the key is not in the context. The model
+        spreads its probability over all values: mean confidence $0.039$.
+        The controller sees it and asks again.
+  \item \emph{Wrong evidence:} the key is there, with an old value. The
+        model copies it with a confidence of $0.997$, the same as for a
+        right answer. Nothing in the model distinguishes the two.
+  \item To catch the second failure the system needs something outside the
+        model: a date on the fact, a second source, a test of the answer.
+\end{itemize}}
+\takeaway{An observation is not a fact. It should carry its source, its
+time and its authority, and the controller, not the model, should decide
+what may enter the context.}
+\end{insight}
+
+%% =====================================================================
+\section{The agent loop}
+
+\begin{frame}{An agent built on a language model}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+A system in which a model repeatedly selects actions from an admissible
+set, using observations, internal state, an objective and constraints:
+\begin{align*}
+a_t&\sim\pi_\theta(\cdot\mid o_{\le t},m_t,g,c),\\
+(s_{t+1},o_{t+1})&\sim P(\cdot\mid s_t,a_t),\\
+m_{t+1}&=U(m_t,a_t,o_{t+1}).
+\end{align*}
+$s_t$ is the underlying environment state. An action can change
+that state and return a noisy observation. The agent updates its
+memory $m_t$ using $U$. It acts under goal $g$ and constraints $c$.
+The policy can combine a pretrained model, prompts and control logic.
+\end{column}
+\begin{column}{0.47\textwidth}
+\centering
+\begin{tikzpicture}[>=Stealth,font=\scriptsize,
+  box/.style={draw,rounded corners,minimum width=1.75cm,minimum height=0.7cm,align=center,fill=boxblue}]
+\node[box] (sense) at (0,1.5) {sense:\\ parse};
+\node[box] (state) at (2.2,1.5) {update\\ state};
+\node[box] (plan) at (4.4,1.5) {plan: select\\ next action};
+\node[box,fill=red!10] (act) at (4.4,0) {execute\\ (runtime)};
+\node[box] (eval) at (2.2,0) {evaluate\\ result};
+\node[box,fill=black!6] (stop) at (0,0) {stop, escalate\\ or continue};
+\draw[->] (sense) -- (state); \draw[->] (state) -- (plan); \draw[->] (plan) -- (act);
+\draw[->] (act) -- (eval); \draw[->] (eval) -- (stop); \draw[->] (stop) -- (sense);
+\end{tikzpicture}
+
+\raggedright
+\medskip
+\textbf{The state is designed.}
+$m_t=(\text{subgoal, plan, budgets, actions done,}$ $\text{artifacts,
+constraints})$: what the next decision needs, without the whole history.
+
+\medskip
+\textbf{The objective is made operational.} A goal in words becomes a
+target state, acceptance tests, constraints, a budget, and an authority.
+\end{column}
+\end{columns}
+\takeaway{Every arrow should have a data contract. Confusing observation,
+state, instruction and action is a frequent source of errors.}
+\end{frame}
+
+\begin{frame}{Actions, planning, and the execution boundary}
+\small
+\begin{center}\footnotesize
+\begin{tabular}{lll}
+\toprule
+class of action & examples & controls\\
+\midrule
+informational & search, retrieve, read & access to data, provenance\\
+computational & run code, simulate, optimize & sandbox, resource limits\\
+communicative & ask, report, delegate & recipients, what may be disclosed\\
+mutating & write, submit, purchase, actuate & approval, least privilege, rollback\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{columns}[T]
+\begin{column}{0.32\textwidth}
+\textbf{Planning and replanning}
+
+A plan names dependencies, decision points and checks. Replan when an
+observation does not fit: a tool failed, a verifier rejected.
+\end{column}
+\begin{column}{0.32\textwidth}
+\textbf{Reasoning and acting}
+
+ReAct alternates reasoning, action and observation. Reflection revises
+\emph{given feedback}. Without an external test it may repeat an error.
+\end{column}
+\begin{column}{0.32\textwidth}
+\textbf{Choosing a tool}
+{\scriptsize\[ a^*\in\arg\max_a\{\E[\Delta V\mid a]-C_a\} \]}
+As in week 11, compare the expected gain with the cost of a call.
+\end{column}
+\end{columns}
+\smallskip
+\textbf{The execution boundary.} The model proposes; the runtime validates
+the schema, checks the permission, executes in isolation, and returns a
+result with status, data, diagnostics and provenance.
+
+\textbf{Termination is a decision:} continue, finish (the acceptance tests
+pass), abort, or escalate to a human.
+\takeaway{``The agent is autonomous'' says nothing. State the actions, and
+for each class who may approve it.}
+\end{frame}
+
+\begin{frame}{Example 3: errors compound along a trajectory}
+\small
+\centering
+\includegraphics[width=0.9\textwidth]{week12_reliability.pdf}
+
+\raggedright
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+If every step must succeed, and the probability given all previous
+successes is $p$, the task succeeds with probability $p^T$.
+At $p=0.98$ and $T=30$ this is $0.545$.
+\end{column}
+\begin{column}{0.48\textwidth}
+At $p=0.95$ and $T=30$, detecting failures with probability $d=0.8$
+and allowing two retries lifts success from $0.215$ to $0.729$.
+For $d=0.95$ it reaches $0.921$.
+\end{column}
+\end{columns}
+\medskip
+\takeaway{This gain assumes independent attempts, reliable acceptance of
+correct steps and a verifier with known sensitivity.}
+\end{frame}
+
+\begin{frame}{How much work does verification add?}
+\small
+A retry requires both an error and its detection. The probability of
+continuing after an attempt is $a=(1-p)d$. An undetected error ends the
+chance of success.
+\[
+  P(\text{step succeeds})=\sum_{j=0}^{R}a^jp,
+  \qquad E[\text{attempts per reached step}]=\sum_{j=0}^{R}a^j .
+\]
+\begin{itemize}
+  \item For $p=0.95$, $d=0.8$ and $R=2$ retries, $a=0.04$.
+        A reached step takes $1+0.04+0.04^2=1.0416$ attempts on average.
+  \item The chance of completing 30 steps is $(0.95\cdot1.0416)^{30}$.
+  \item This counts attempts at a reached step. Include verification
+        time and early termination when estimating total cost.
+\end{itemize}
+\end{frame}
+
+%% =====================================================================
+\section{Several agents}
+
+\begin{frame}{Multi-agent systems}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Several decision makers with their own context, tools and instructions,
+who exchange messages.
+
+\textbf{Why}
+\begin{enumerate}
+  \item specialization: separate contexts and tools;
+  \item parallelism: separable searches run at once;
+  \item independent verification: a critic inspects a result.
+\end{enumerate}
+\textbf{How}
+\begin{itemize}
+  \item roles with a responsibility (planner, researcher, executor, critic);
+  \item a topology: a supervisor, a peer network, or a shared blackboard;
+  \item messages with a schema: sender, recipient, type, task, content,
+        provenance.
+\end{itemize}
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{When:}
+if the gains from specialization, parallel work and verification exceed
+the costs of communication and coordination.
+
+
+\textbf{How they fail} (Cemri et al., 2025)
+\begin{center}\scriptsize
+\begin{tabular}{@{}ll@{}}
+\toprule
+group & example\\
+\midrule
+specification and design & incomplete roles\\
+misalignment & ignored messages\\
+verification and termination & nobody owns acceptance\\
+\bottomrule
+\end{tabular}
+\end{center}
+Prompts do not repair ownership or protocol.
+\end{column}
+\end{columns}
+\takeaway{Communication is a protocol, not a conversation. And more agents
+help only if they bring something different.}
+\end{frame}
+
+\begin{frame}{Shared errors in a committee}
+\small
+Let $n$ be odd and each voter be right with probability $q$.
+With probability $\rho$, draw one Bernoulli outcome and give it to every
+voter. Otherwise draw independently. Then
+\[
+  P(\text{majority right})
+  =\rho q +(1-\rho)
+    \sum_{j=(n+1)/2}^{n}\binom{n}{j}q^j(1-q)^{n-j}.
+\]
+\begin{itemize}
+  \item For $q=0.7$ and three independent voters, the majority is right
+        with probability $3q^2(1-q)+q^3=0.784$.
+  \item In this mixture the pairwise correlation is $\rho$.
+        Pairwise correlation alone does not determine the majority
+        probability for general dependent votes.
+  \item $n/[1+(n-1)\rho]$ gives the independent sample size with the same
+        variance of the mean. Use the mixture above to predict a vote.
+\end{itemize}
+\end{frame}
+
+\begin{insight}[what do three critics add?]
+\question{Panel (b) of the reliability figure: each agent is right with
+probability $0.7$, and the majority decides. Three independent agents are
+right with probability $0.784$, fifteen with $0.950$. Now let the agents be
+copies of one model with the same instructions and the same sources. What
+is the majority worth?}
+\answer{As much as the agents differ.
+\begin{itemize}
+  \item If all errors are shared ($\rho=1$), fifteen agents are one agent:
+        $0.700$.
+  \item At $\rho=0.6$, three agents give $0.734$ and fifteen
+        $0.800$. Most of the gain is gone.
+  \item Copies of one model share training data, blind spots, and the
+        context they were given. Week 8: the members of the ensemble agreed
+        where all of them were wrong.
+  \item Diversity has to be built in: other information, other tools, or a
+        check of another kind (a test, a simulation, a measurement).
+\end{itemize}}
+\takeaway{Compare the critics' sources and test how often their errors
+coincide before trusting agreement.}
+\end{insight}
+
+%% =====================================================================
+\section{Applications, evaluation and safety}
+
+\begin{frame}{Where such systems are used}
+\small
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\textbf{Coding agents.} The repository is the environment: search, edit,
+run the tests, read the failure, revise. Software is a natural domain
+because the environment gives feedback which can be executed.
+
+\medskip
+\textbf{Research agents.} Question, literature and data, code or
+simulation, evidence, report. Agentic where intermediate evidence changes
+the next step.
+
+\medskip
+\textbf{An AI co-scientist} (Google, 2025): a supervisor with agents for
+generation, reflection, ranking and evolution of hypotheses. A tournament
+ranks them internally; experts and experiments decide.
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{The Virtual Lab:} a principal-investigator agent, specialist
+agents and a human researcher built a pipeline for the design of
+nanobodies from existing protein models. The designs went to the
+laboratory for binding experiments.
+
+\medskip
+\textbf{AlphaEvolve:} language models propose programs, an evolutionary
+loop selects, and automated evaluators score. Suited to problems where a
+candidate can be executed and scored objectively.
+
+\medskip
+\textbf{AI Scientist-v2:} a tree search over hypotheses, experiments,
+figures and manuscripts in machine learning. Acceptance in peer review is
+a noisy measure of validity.
+\end{column}
+\end{columns}
+\medskip
+\takeaway{What the convincing systems share: an evaluator which is
+independent of the proposer. A test suite, a scoring program, a laboratory.
+The evaluator turns open-ended generation into a search which can be
+measured.}
+\end{frame}
+
+\begin{frame}{Evaluation, safety and reproducibility}
+\small
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\textbf{The unit of evaluation is a trajectory}
+{\footnotesize\[ \tau=(o_0,m_0,a_0,o_1,\dots,m_T,F_T) \]}
+Outcome \emph{and} process: was success verified from outside, were the
+tool calls valid, what did it cost, does it repeat?
+
+\medskip
+\textbf{Benchmarks} (Kapoor et al., 2024): accuracy without cost, no
+held-out set, gains credited to an architecture without ablation. Compare
+with a simpler workflow using the same model and tools.
+
+\smallskip
+\textbf{To reconstruct a run,} log for every step the model version, the
+prompt, the state, the action, the observation and the cost.
+\end{column}
+\begin{column}{0.5\textwidth}
+\textbf{Safety follows data and action boundaries}
+\begin{center}\scriptsize
+\begin{tabular}{@{}ll@{}}
+\toprule
+threat & control\\
+\midrule
+data read as a command & keep data and commands apart\\
+needless actions & least privilege\\
+a valid, harmful call & semantic checks\\
+tools expose data & access control, audit\\
+loops & budgets, timeouts\\
+\bottomrule
+\end{tabular}
+\end{center}
+No prompt provides these guarantees. They are enforced in the tools, the
+runtime, the storage and the orchestration.
+\end{column}
+\end{columns}
+\takeaway{Before extended autonomy, state: the objective and its acceptance
+evidence, the permitted actions and their schemas, the rules for stopping
+and approval, the budgets, the baseline, and the logs.}
+\end{frame}
+
+\begin{frame}{Summary of week 12}
+\small
+\begin{itemize}
+  \item \textbf{A language model is a policy over tokens,} trained by
+        next-token prediction. Our transformer with $112\,000$ parameters
+        reached a test loss of $2.397$ with conditional entropy $2.368$.
+  \item \textbf{The model learned to use context.} The assignment of values
+        changes for each sequence. Attention suggests a lookup strategy.
+  \item \textbf{Test beyond the training distribution.} At 64 tokens,
+        lookup accuracy fell to $64\%$. The model favored the first
+        of two conflicting values, giving it probability $0.76$.
+  \item \textbf{In a system,} retrieval took the same model from $2.9\%$ to
+        $100\%$. A retry on low confidence repaired missing evidence ($72\%$
+        to $97.5\%$) and was blind to wrong evidence ($90.4\%$).
+  \item \textbf{The system includes} a model,
+        model, a designed state, typed actions behind an execution boundary,
+        and explicit rules for planning, stopping and approval.
+  \item \textbf{Errors compound:} $0.98^{30}=0.545$. A verifier which
+        catches $80\%$ of the failures triples the success of a 30-step task
+        at $p=0.95$. Critics help as far as their errors are their own.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Computer lab Friday April 16, and next week}
+\small
+\textbf{In the lab} (\texttt{week12.ipynb}), and work on project 2:
+\begin{itemize}
+  \item Exercise 1: train the model with one layer, and with two layers
+        without the feed-forward networks. Which of them learns the lookup?
+        Explain with the attention maps.
+  \item Exercise 2: train on sequences of random length between 4 and 32
+        pairs. What happens to the curve of panel (a), and to the confidence?
+  \item Exercise 3: train with a small share of contradictions in which the
+        \emph{later} value is the right one. How large must the share be
+        before the model prefers the later value?
+  \item Exercise 4: put a date on every fact in the store, and let the
+        controller of example 2 drop the older of two facts with the same
+        key. What accuracy do you reach with $10\%$ of facts out of date?
+  \item Exercise 5: a verifier which also rejects $5\%$ of the good steps.
+        Extend \texttt{reliability.py}. When does the verifier hurt?
+  \item Exercise 6: for a task of your project, classify every action
+        (informational, computational, communicative, mutating) and state
+        who approves it.
+\end{itemize}
+\textbf{Reading:} Lecture 11 of the lecture slides; Vaswani et al.,
+\emph{Attention Is All You Need} (2017); Yao et al., \emph{ReAct},
+arXiv:2210.03629; Cemri et al., \emph{Why Do Multi-Agent LLM Systems Fail?}
+(2025); Kapoor et al., \emph{AI Agents That Matter} (2024).
+
+\medskip
+\textbf{Next week (April 21):} AI tools for scientific discovery: a
+language model as a scientific workbench, the design of an experiment, and
+foundation models for a scientific domain.
+\end{frame}
+
+\end{document}

@@ -15,8 +15,9 @@ the agent decides where the next one starts:
                energy is below a cutoff: novelty where it matters
 
 The free energy is estimated from the observed transitions between
-neighboring bins (a Markov state model), which stays correct however the
-starting points were chosen.  A histogram of the visits does not.
+neighboring bins (a Markov state model), using detailed balance.
+Adaptive starts preserve this Markov kernel. The transition estimates
+still require coverage, and the histogram can reflect the restart rule.
 
 Run:  python sampling.py     (prints the numbers quoted on the slides)
 """
@@ -28,7 +29,7 @@ TRAJECTORIES, LENGTH, CUTOFF = 400, 200, 14.0
 
 
 def potential(x):
-    """Three wells at x = 1/6, 1/2, 5/6, lower to the right; walls outside [0, 1]."""
+    """Three wells near x = 1/6, 1/2, 5/6, lower to the right; walls outside [0, 1]."""
     inside = 0.5 * BARRIER * (1 + np.cos(6 * np.pi * x)) - TILT * x
     outside = np.maximum(-x, x - 1.0)
     return np.where(outside > 0, BARRIER - TILT * np.clip(x, 0, 1) + 400 * outside**2, inside)
@@ -69,6 +70,8 @@ def free_energy(counts, start=START_BIN):
 
 
 def choose_start(method, counts, last, rng):
+    if method not in ("continue", "random", "counts", "relevant"):
+        raise ValueError("unknown restart rule")
     visits = counts.sum(axis=1)
     seen = np.flatnonzero(visits > 0)
     if method == "continue":
@@ -84,6 +87,8 @@ def choose_start(method, counts, last, rng):
 def run_sampling(method, seed=0, trajectories=TRAJECTORIES):
     """Returns the transition counts, the starting bins, and after every
     trajectory the number of wells whose bottom has been visited."""
+    if trajectories < 1 or method not in ("continue", "random", "counts", "relevant"):
+        raise ValueError("use a positive budget and a supported restart rule")
     rng = np.random.default_rng(seed)
     counts = np.zeros((BINS, BINS))
     last, starts, found = START_BIN, [], []
@@ -98,7 +103,7 @@ def run_sampling(method, seed=0, trajectories=TRAJECTORIES):
 def errors(counts):
     """Root-mean-square error (kT) over the relevant bins of the free energy
     from the transitions, and from a histogram of the visits; nan if a
-    relevant bin was not reached."""
+    relevant bin lacks a path to the start with crossings both ways."""
     exact = U - U[RELEVANT].min()
     F = free_energy(counts)
     visits = counts.sum(axis=1)
@@ -111,6 +116,10 @@ def errors(counts):
 
 def passage_time(origin, target):
     """The exact mean number of steps from one bin to another."""
+    if not (0 <= origin < BINS and 0 <= target < BINS):
+        raise ValueError("origin and target must be valid bins")
+    if origin == target:
+        return 0.0
     T = np.zeros((BINS, BINS))
     for i in range(BINS):
         for j in (i - 1, i + 1):

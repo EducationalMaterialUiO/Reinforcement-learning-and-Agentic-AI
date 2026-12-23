@@ -1,0 +1,936 @@
+%% FYS4425/9425, spring 2027.  Week 14, Wednesday April 28, 2027.
+%% Designing and building AI agents: one model call, a workflow, an agent
+%% or a team (how to choose); the patterns of workflows; a reliable single
+%% agent (tool contracts, the bounded loop, validation, retries and
+%% idempotency, stopping rules); teams of agents (ledger, speedup and its
+%% bound, verification); applications; evaluation, security and deployment.
+%% Sources (all in doc/BookML/FYS4425 of the MachineLearning repository):
+%%   LectureSlides/Lecture 13 -Designing and Building AI Agents.pdf
+%%   Notebooks/week13.ipynb  (designing and building AI agents, first
+%%                            version of the course)
+%% The figures week14_*.pdf are written by make_week14_figures.py; the same
+%% code is in week14.ipynb.  Every number quoted here is printed by
+%% harness.py, architectures.py, team.py or make_week14_figures.py.
+%% Build:  pdflatex week14.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\graphicspath{{./}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+\newcommand{\takeaway}[1]{\begin{block}{}#1\end{block}}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\cS}{\mathcal{S}}
+\newcommand{\cA}{\mathcal{A}}
+\newcommand{\vhat}{\hat v}
+\newcommand{\qhat}{\hat q}
+\definecolor{boxblue}{RGB}{225,236,246}
+\definecolor{dblue}{RGB}{0,68,136}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 14: Designing and Building AI Agents}
+\subtitle{One call, a workflow, an agent or a team: how to choose, how to
+  build, and how to evaluate\\[3pt]
+  \small FYS4425/9425 Reinforcement Learning and AI Agents for the Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Wednesday April 28, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 14}
+\small
+\textbf{Lecture, Wednesday April 28 (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{Choosing the architecture:} one model call, a workflow, an
+        agent, a team; the patterns of workflows
+  \item \textbf{A reliable single agent:} tools as contracts, the bounded
+        loop, validation, retries, stopping rules
+  \item \textbf{Several agents:} when they pay, roles and messages, a
+        ledger, the bound on the speedup
+  \item \textbf{Applications} in research and industry
+  \item \textbf{Evaluation, security and deployment:} trajectories, the
+        frontier of cost and quality, autonomy in steps
+\end{itemize}
+\medskip
+\textbf{Computer lab, Friday April 30:} the notebook of the week
+(\texttt{week14.ipynb}) and its exercises, and work on project 2.
+
+\medskip
+\textbf{Material of the week:} these slides, \texttt{week14.ipynb}, and the
+programs \texttt{harness.py}, \texttt{architectures.py} and \texttt{team.py}
+(NumPy only). The loop of \texttt{harness.py} takes any policy; in project 2
+it can be a language model.
+\end{frame}
+
+\begin{frame}{From a model to a controlled system}
+\small
+A language model can propose a useful next step. An agent which is used
+must also find out what is missing, choose an action which is permitted,
+execute it through a controlled interface, interpret the result, and stop
+for the right reason.
+\begin{center}
+\begin{tikzpicture}[>=Stealth,font=\footnotesize,
+  box/.style={draw,rounded corners,minimum width=2.8cm,minimum height=1.0cm,align=center}]
+\node[box,fill=black!8] (h) at (0,0) {person or\\ upstream service};
+\node[box,fill=boxblue] (c) at (3.7,0) {controller\\ state $+$ policy $\pi_\theta$};
+\node[box,fill=red!10] (v) at (7.4,0) {validator $+$\\ permission gate};
+\node[box,fill=black!8] (e) at (11.1,0) {instruments, code,\\ databases};
+\draw[->,thick] (h) -- (c);
+\draw[->,thick] (c) -- node[above]{proposes} (v);
+\draw[->,thick] (v) -- node[above]{executes} (e);
+\draw[->,thick] (e.south) -- ++(0,-0.45) -| node[pos=0.25,below]{evidence which the model does not control} (c.south);
+\end{tikzpicture}
+\end{center}
+With the policy of the model $\pi_\theta$ and the actions $\cA(s)$ which the
+system permits in the state $s$,
+\[ a_t\sim\pi_\theta(\cdot\mid s_t),\qquad a_t\in\cA(s_t),\qquad s_{t+1}=U(s_t,a_t,o_{t+1}). \]
+This is the loop of week 11 and the compound system of week 12. Today we
+build $\cA$ and $U$: the part which is ordinary software.
+\takeaway{Agent engineering is interface engineering. The model makes the
+decisions which need judgment; code enforces invariants, permissions,
+schemas, budgets and the boundary of what cannot be undone.}
+\end{frame}
+
+%% =====================================================================
+\section{Choosing the architecture}
+
+\begin{frame}{Workflow or agent: who holds the control?}
+\small
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\textbf{In a workflow} the code specifies the path. Model calls fill
+bounded steps; branches and failures are known in advance. Predictable,
+easy to audit.
+
+\medskip
+\textbf{In an agent} the model chooses steps and tools, and what it
+observes changes the plan. Flexible, at additional cost and risk.
+
+\medskip
+\textbf{An agent is a plausible choice when} the steps cannot be written
+down in advance, the tools give informative feedback, success and failure
+can be detected, and the value of the task justifies the cost.
+\end{column}
+\begin{column}{0.5\textwidth}
+\begin{center}\scriptsize
+\begin{tabular}{@{}lll@{}}
+\toprule
+the task has & design & liability\\
+\midrule
+one transformation & one model call & no correction\\
+a known sequence & workflow & no adaptation\\
+an unknown path & bounded agent & errors compound\\
+independent parts & parallel workers & aggregation\\
+distinct expertise & several agents & coordination\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{A design $D$ is chosen by value, cost, latency and risk} of its
+trajectories $\tau$,
+\[ \max_D\ \E\big[V(\tau)-\lambda_C C(\tau)-\lambda_L L(\tau)-\lambda_R R(\tau)\big], \]
+with weights which belong to the application.
+\end{column}
+\end{columns}
+\medskip
+\textbf{Begin with a task contract:} the objective as an observable outcome,
+inputs, permitted actions, evidence, constraints, when to escalate, when to stop.
+\takeaway{Autonomy is a design variable, not a property. Choose the least
+complex architecture which passes the evaluation.}
+\end{frame}
+
+\begin{frame}{Five patterns, and the loop}
+\small
+\begin{center}\scriptsize
+\begin{tabular}{@{}lll@{}}
+\toprule
+pattern & control & it is weak when\\
+\midrule
+prompt chaining & a fixed sequence of narrow calls, with gates & a step needs what a later one finds\\
+routing & a classifier sends the input to a specialist & the router is wrong\\
+parallelization & sections side by side, or several attempts & the aggregation is unreliable\\
+orchestrator and workers & a model decides which subtasks exist & delegations are vague\\
+evaluator and optimizer & generate, score, revise, until $g(y_k)\ge\gamma$ & the evaluator shares the blind spots\\
+autonomous agent & the model closes the loop through tools & feedback is weak, actions irreversible\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{The patterns compose,} and not every step has to be agentic:
+code where the transformation is known, a model where interpretation is
+needed, a loop only where new evidence changes the next action, and at the
+end a verifier which is independent of what generated.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{Four surfaces on which systems fail}
+\begin{itemize}
+  \item \emph{specification:} a vague objective or rule of completion;
+  \item \emph{interface:} wrong tool, malformed arguments;
+  \item \emph{control:} loops, premature stops, no budget;
+  \item \emph{coordination:} duplicated work, lost information.
+\end{itemize}
+\end{column}
+\end{columns}
+\takeaway{Most failures which are blamed on the model are interactions
+between the model and the interface it was given.}
+\end{frame}
+
+\begin{frame}{The example of the week: a titration bench}
+\small
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\textbf{The task.} Bring the concentration in a vial to a target, within
+$2\%$, by adding a stock solution. Too much cannot be taken out again.
+\begin{center}\scriptsize
+\begin{tabular}{@{}lll@{}}
+\toprule
+tool & arguments & side effect\\
+\midrule
+\texttt{read()} & -- & none\\
+\texttt{reference()} & -- & read standard of 1\\
+\texttt{add(volume\_uL, key)} & $0.5$ to $60$ $\mu$L & irreversible\\
+\texttt{purge()} & -- & reversible\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{The policy} first tries to close $75\%$ of the gap and then
+$95\%$ after estimating the response. Read again. Propose finishing
+when the corrected reading lies between $99\%$ and $102\%$ of target.
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{Four surprises,} each with its own probability:
+\begin{itemize}
+  \item \emph{off-label:} the stock is up to $30\%$ off;
+  \item \emph{blocked line:} the pump acknowledges, nothing arrives (a purge
+        helps, unless the pump is dead);
+  \item sensor offset of $+0.05$ or $-0.05$;
+  \item \emph{flaky link:} a quarter of the additions time out, half of
+        them after the addition was made.
+\end{itemize}
+\textbf{Possible slips} on additions and follow-up readings include
+nanoliters for microliters, a misspelled argument, an addition repeated
+without looking, an amount $60\%$ too large, ``done'' when it is not.
+\end{column}
+\end{columns}
+\medskip
+\textbf{Judged from outside} with a perfect instrument: right and reported
+right; a \emph{false completion} (reported right, and wrong); stopped.
+\takeaway{The rates are assumptions and are stated. What the designs make of
+them is measured.}
+\end{frame}
+
+\begin{frame}{Example 1: one call, a workflow, an agent}
+\small
+\begin{columns}[T]
+\begin{column}{0.3\textwidth}
+\footnotesize\textbf{One call.} Use the label to compute a dose.
+Allow one retry for an invalid proposal. Deliver without reading.
+\end{column}
+\begin{column}{0.34\textwidth}
+\footnotesize\textbf{Workflow:} the path is code. Check the sensor, at most
+four rounds of read and add, a gate which passes the vial or hands it to a
+person. No model decision.
+\end{column}
+\begin{column}{0.3\textwidth}
+\footnotesize\textbf{Agent:} the policy decides every step, inside a harness
+(next part). Slip probability is set to $5\%$.
+\end{column}
+\end{columns}
+\begin{center}
+\includegraphics[width=0.74\textwidth]{week14_architectures.pdf}
+\end{center}
+\vspace{-1ex}
+\begin{columns}[T]
+\begin{column}{0.54\textwidth}
+\scriptsize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+right (false), $\%$ & no surprises & $0.05$ & $0.3$\\
+\midrule
+one call & $93.7$ ($6.2$) & $82.9$ ($14.5$) & $40.9$ ($45.9$)\\
+workflow & $100.0$ ($0.0$) & $94.8$ ($0.1$) & $69.0$ ($0.2$)\\
+agent & $99.8$ ($0.2$) & $98.6$ ($0.2$) & $92.6$ ($0.3$)\\
+agent, bare loop & $80.0$ ($3.6$) & $73.7$ ($7.9$) & $46.5$ ($25.5$)\\
+\bottomrule
+\end{tabular}
+\end{column}
+\begin{column}{0.43\textwidth}
+\footnotesize
+In brackets: false completions.
+Tool calls and decisions per vial without surprises: one call $2.0$ and
+$1$; workflow $7.9$ and $0$; agent $8.9$ and $9.1$.
+If a vial handed to a person costs $50$ tool calls, the agent is cheaper
+than the workflow from a rate of surprises of $0.2$; at $200$, from $0.05$;
+at $20$, only from $0.5$.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{When does a handoff justify more decisions?}
+\small
+Each of four independent surprises has probability $p=0.3$. At least
+one occurs with probability $1-0.7^4\simeq 0.76$.
+A decision costs half a tool call. Let $c$ be the cost of handing a vial to a person.
+From 3000 simulated benches per design,
+\[
+ C_{\rm workflow}\simeq8.7+0.308c,\qquad
+ C_{\rm agent}\simeq9.9+0.5(9.9)+0.071c.
+\]
+The agent saves $0.237$ handoffs per vial. Its extra work pays off when
+\[
+ c>\frac{9.9+0.5(9.9)-8.7}{0.308-0.071}\simeq26.
+\]
+At $c=50$ the mean costs are $24.1$ for the workflow and $18.4$ for
+the agent. The preceding plot omits handoff costs.
+\takeaway{The one-call design costs only $9.1$ but reports success on
+a wrong vial in $45.9\%$ of trials. Set a risk limit before comparing cost.}
+\end{frame}
+
+\begin{insight}[the workflow wins where it was written for]
+\question{Without surprises the workflow is right in $100.0\%$ of the
+vials with no model decision, and the agent in $99.8\%$ with nine. At a
+rate of $0.3$ the workflow hands $31\%$ of the vials to a person and the
+agent $7\%$. A colleague concludes: ``always use the agent''. What is wrong
+with that?}
+\answer{The agent is paid for on every vial, and it is needed on few.
+\begin{itemize}
+  \item The path of this task can be written down. Whoever can write the
+        decision tree should write it: no slips, no cost per decision,
+        every branch tested. (The bare loop is below it at every rate.)
+  \item At $p=0.3$ the workflow and agent still report false
+        completions in $0.2\%$ and $0.3\%$ of trials.
+  \item Inspect handoffs. If blocked lines are frequent, add a purge branch
+        and evaluate the revised workflow on fresh trials.
+\end{itemize}}
+\takeaway{An agent earns its place where the path cannot be anticipated.
+What it meets often enough to be understood should move into code.}
+\end{insight}
+
+%% =====================================================================
+\section{A reliable single agent}
+
+\begin{frame}[fragile]{The trajectory, explicit states, and tools as contracts}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{The unit of behavior is a trajectory,}
+\[ \tau=(s_0,a_0,o_1,s_1,a_1,o_2,\dots,s_T), \]
+with the state $s_t$ (task contract, evidence, budgets, permissions), the
+attempted action $a_t$ and the observation $o_{t+1}$, each of them open to
+inspection.
+\begin{center}
+\begin{tikzpicture}[>=Stealth,font=\scriptsize,
+  st/.style={draw,rounded corners,minimum width=1.25cm,minimum height=0.5cm,fill=boxblue},
+  en/.style={draw,rounded corners,minimum width=1.25cm,minimum height=0.45cm,fill=black!8}]
+\node[st] (p) at (0,0) {propose};
+\node[st] (v) at (1.9,0) {validate};
+\node[st] (x) at (3.8,0) {execute};
+\node[st] (u) at (5.7,0) {update};
+\draw[->] (p) -- (v); \draw[->] (v) -- (x); \draw[->] (x) -- (u);
+\draw[->] (u.north) -- ++(0,0.3) -| node[pos=0.25,above]{continue} (p.north);
+\draw[->] (v.south) -- ++(0,-0.25) -| node[pos=0.25,below]{rejected: a correction} (p.south);
+\node[en] (a) at (1.2,-1.3) {success};
+\node[en] (b) at (2.9,-1.3) {escalated};
+\node[en] (c) at (4.6,-1.3) {budget, stalled};
+\draw[->] (u.south) |- ++(-0.5,-0.7) -| (a.north);
+\draw[->] (u.south) |- ++(-0.5,-0.7) -| (b.north);
+\draw[->] (u.south) |- ++(-0.5,-0.7) -| (c.north);
+\end{tikzpicture}
+\end{center}
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{The caller is stochastic; the tool should be explicit.}
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{5.7}{6.9}\selectfont]
+@dataclass
+class Tool:
+    """The contract of a tool."""
+    name: str
+    ranges: dict = field(default_factory=dict)      # argument -> (lowest, highest)
+    side_effect: str = "none"                       # "none", "reversible" or "irreversible"
+\end{lstlisting}
+Input: a precise name, typed fields with units and ranges, the class of the
+side effect. Output: a status, a result which a program can read, and
+errors which say whether a retry can help.
+
+\medskip
+The policy returns one of a finite set of variants (\texttt{Decision}:
+call, finish, escalate), never free prose.
+\end{column}
+\end{columns}
+\takeaway{Design tools around decisions. A unit in the name of an
+argument (\texttt{volume\_uL}) is the cheapest safeguard there is.}
+\end{frame}
+
+\begin{frame}[fragile]{The bounded loop}
+\small
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{5.3}{6.1}\selectfont]
+        if self.calls >= self.budget:
+            self.status = "budget"
+        elif self.decisions >= self.decision_limit:
+            self.status = "decision limit"
+        elif self.harness.stall and self.idle >= self.harness.stall:
+            self.status = "stalled"
+        if self.status is not None:
+            return False
+        decision = self.policy(self)
+        self.decisions += 1
+        problem = self.validate(decision)
+        if problem is not None:
+            self.rejected += 1
+            self.trace.append(("rejected", getattr(decision, "arguments", {}), problem))
+            return True
+        if decision.kind == "escalate":
+            self.status = "escalated"
+        elif decision.kind == "finish":
+            if self.harness.completion:                             # test the claim with a reading
+                self.execute(Decision("call", "read"))
+                if abs(self.level - self.lab.target) > TOLERANCE * self.lab.target:
+                    self.rejected += 1
+                    return True
+            self.status = "success"
+        else:
+            try:
+                self.execute(decision)
+            except (TypeError, KeyError):                           # a call the tool cannot interpret
+                self.status = "crashed"
+        return self.status is None
+\end{lstlisting}
+\texttt{Agent.step} in \texttt{harness.py}: stop for a reason, propose,
+validate, execute, update. The model is one line; the rest is the harness.
+\end{frame}
+
+\begin{frame}{A tool budget alone cannot bound this loop}
+\small
+A policy repeatedly requests $10\,\mu$L without taking a reading.
+The amount is in range, yet the state check rejects every proposal.
+\begin{center}
+\begin{tabular}{lrrr}
+\toprule
+After proposal & 1 & 2 & 3\\
+\midrule
+Tool attempts & 0 & 0 & 0\\
+Decisions & 1 & 2 & 3\\
+\bottomrule
+\end{tabular}
+\end{center}
+With a three-decision test budget, the next step stops.
+The ordinary harness allows 200 decisions and 40 tool attempts,
+including retries. It checks the remaining call budget before each retry.
+
+\medskip
+If the pump adds a dose but its acknowledgement is lost, a retry
+with the same key returns the saved response. A second worker with
+a new key can still add a second dose.
+\takeaway{Count rejected proposals. Give each logical addition one key.
+Assign one worker to each vial. These rules address three different failures.}
+\end{frame}
+
+\begin{frame}{Validation, retries, and stopping}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Four layers of validation}
+\begin{center}\scriptsize
+\begin{tabular}{@{}ll@{}}
+\toprule
+layer & question, and on the bench\\
+\midrule
+syntax & does it conform to the schema?\\
+ & \emph{the argument is called} \texttt{volume\_uL}\\
+semantic & are units and values meaningful?\\
+ & \emph{between $0.5$ and $60$ $\mu$L}\\
+state & is the action permitted now?\\
+ & \emph{a fresh reading, a justified amount}\\
+policy & does it need review?\\
+ & \emph{approval follows consequence}\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Sandboxing} separates reasoning from authority: credentials with
+the least privilege and a short life, generated code executed apart from
+where it was written, logs which cannot be changed.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{Retries need idempotency.} With a key $k$,
+\[ \text{execute}(a,k);\ \text{execute}(a,k)\ \equiv\ \text{execute}(a,k). \]
+\begin{center}\scriptsize
+\begin{tabular}{@{}lll@{}}
+\toprule
+error & example & response\\
+\midrule
+transient & timeout & retry, same key\\
+correctable & missing unit & a correction\\
+state conflict & stale reading & look again\\
+terminal & no permission & stop, escalate\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Stopping is part of correctness:}
+\[ \text{success}\ \lor\ \text{fatal}\ \lor\ (C_t\ge C_{\max})\ \lor\ \text{stalled}. \]
+Success means that the acceptance tests pass and the evidence exists.
+\end{column}
+\end{columns}
+\takeaway{``The model says it is done'' is a proposal to test, not a
+predicate of completion.}
+\end{frame}
+
+\begin{frame}[fragile]{Example 2: the same policy, eight harnesses}
+\small
+\begin{columns}[T]
+\begin{column}{0.36\textwidth}
+\begin{lstlisting}[language={},basicstyle=\ttfamily\fontsize{5.6}{6.7}\selectfont]
+read() -> ok
+rejected  add(volume_uL=60000.0):
+    volume_uL must be between 0.5 and 60.0
+reference() -> ok
+add(volume_uL=60.0) -> ok
+rejected  add(volume_uL=60.0):
+    take a reading first
+read() -> ok
+rejected  add(volume_uL=60.0):
+    the last reading justifies at most 41.0 uL
+rejected  add(volume=38.9):
+    arguments must be ['volume_uL']
+add(volume_uL=38.9) -> timeout
+add(volume_uL=38.9) -> ok
+read() -> ok
+read() -> ok
+success: concentration 0.9959
+\end{lstlisting}
+\footnotesize One episode with a flaky link, offset of magnitude $0.05$
+and slip probability $0.25$. Eight calls, eleven decisions, four rejections.
+\end{column}
+\begin{column}{0.62\textwidth}
+\centering
+\includegraphics[width=\textwidth]{week14_harness.pdf}
+
+\scriptsize
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+$\%$ of 4000 benches & right & false completion & overshoot & tool calls\\
+\midrule
+full harness & $95.0$ & $0.2$ & $0.0$ & $9.6$\\
+no state check & $87.2$ & $0.4$ & $7.6$ & $9.4$\\
+no calibration & $76.3$ & $18.9$ & $9.2$ & $8.6$\\
+blind retries & $88.8$ & $0.3$ & $6.0$ & $9.3$\\
+bare loop & $57.0$ & $18.7$ & $22.4$ & $8.0$\\
+\bottomrule
+\end{tabular}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[what does the harness catch?]
+\question{In the 2000-bench sweep, raising the configured slip probability
+from zero to $20\%$ changes success from $95.2\%$ to $94.3\%$ and decisions
+from $9.4$ to $10.3$. Can we expect a similar result for a real model?}
+\answer{Because the same person wrote the slips and the harness.
+\begin{itemize}
+  \item Every slip in the simulation is of a kind which its author
+        anticipated, and for each there is a check.
+  \item Some proposals cannot be corrupted by this slip model.
+        The checks also overlap. For example, the state check can still reject
+        a large unit error with the schema disabled.
+  \item A real model fails in ways nobody listed. Hence traces of every
+        decision, repeated trials, and autonomy granted in steps.
+\end{itemize}}
+\takeaway{A failure seen in use becomes a check and a regression test. The
+harness is the memory of what has gone wrong.}
+\end{insight}
+
+\begin{frame}{Memory, context, traces, and tests}
+\small
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\textbf{Memory has several functions}
+\begin{center}\scriptsize
+\begin{tabular}{@{}lll@{}}
+\toprule
+memory & time scale & examples\\
+\midrule
+working state & one run & plan, budgets, evidence\\
+episodic & across tasks & earlier trajectories, failures\\
+semantic & durable & approved facts, manuals\\
+procedural & versioned & instructions for tools\\
+\bottomrule
+\end{tabular}
+\end{center}
+Writing needs stricter rules than reading: a stored mistake influences
+many later runs.
+
+\medskip
+\textbf{Context is a scarce control surface.} Keep the objective, the
+constraints and recent evidence explicit; retrieve older material on
+demand; record decisions outside the context. (Week 12: the small model
+looked up $100\%$ correctly in 24 tokens of context and $64\%$ in 64.)
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{A plan is a data structure:} goals with dependencies, evidence,
+status and budget. Replan when a dependency fails or evidence contradicts
+an assumption, not when the wording changes.
+
+\medskip
+\textbf{A trace reconstructs every decision:} versions of task, model and
+tools; each action with the result of its validation; each call with
+arguments and status; why the run stopped.
+
+\medskip
+\textbf{Tests, from the deterministic parts upward:} unit tests of
+validators, transitions and idempotency; tests of the tool contracts;
+trajectories on realistic and adversarial tasks, repeated; monitoring in
+use.
+\end{column}
+\end{columns}
+\takeaway{The Model Context Protocol standardizes how tools are found and
+called. It does not replace authorization, validation or evaluation.}
+\end{frame}
+
+%% =====================================================================
+\section{Several agents}
+
+\begin{frame}[fragile]{When do several agents pay?}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Four structural reasons}
+\begin{itemize}
+  \item \emph{parallelism:} independent trajectories at the same time;
+  \item \emph{specialization:} other prompts, tools or permissions;
+  \item \emph{separate contexts:} each worker sees only its material and
+        returns a compact package;
+  \item \emph{independent checking:} another path, other errors.
+\end{itemize}
+\textbf{A poor fit when} every step needs the whole result of the one
+before, the agents need the same large context, the task is cheap, or
+nobody can resolve conflicting results.
+
+\medskip
+\textbf{A role is a contract:} objective, actions, messages, budget,
+termination. Permissions follow the role.
+\end{column}
+\begin{column}{0.47\textwidth}
+\begin{center}
+\begin{tikzpicture}[>=Stealth,font=\scriptsize,
+  box/.style={draw,rounded corners,minimum width=1.7cm,minimum height=0.5cm,align=center}]
+\node[box,fill=boxblue,minimum width=3.4cm] (s) at (0,0) {supervisor: decompose, assign, verify};
+\node[box,fill=black!8] (a) at (-2.1,-1.0) {worker A};
+\node[box,fill=black!8] (b) at (0,-1.0) {worker B};
+\node[box,fill=black!8] (c) at (2.1,-1.0) {worker C};
+\node[box,fill=red!10,minimum width=5.9cm] (l) at (0,-1.95) {ledger of tasks, store of artifacts, trace};
+\foreach \w in {a,b,c} {\draw[<->] (s) -- (\w); \draw[->] (\w) -- (\w |- l.north);}
+\end{tikzpicture}
+\end{center}
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{5.7}{6.9}\selectfont]
+@dataclass
+class Package:
+    """From a worker to the supervisor: evidence, not prose."""
+    sample: int
+    status: str
+    level: float            # the last reading of the worker
+    calls: int
+    decisions: int
+\end{lstlisting}
+\end{column}
+\end{columns}
+\takeaway{Messages should transfer evidence with its source, not hidden
+reasoning.}
+\end{frame}
+
+\begin{frame}{What limits a team with a separate supervisor?}
+\small
+For 12 independent vials with a ledger, a briefing and a verification
+per vial require 24 supervisor actions. The reference workload is
+$W=136.5$ actions, each taking one tick if performed serially.
+\begin{itemize}
+  \item If the serial fraction $f=24/W$ could not overlap with the worker
+        phase, Amdahl's ideal speedup would be $1/[f+(1-f)/N]$.
+  \item Here the supervisor and $N$ workers operate concurrently.
+        For fixed work each group gives a time bound,
+        \[
+        T_N\ge\max\{24,(W-24)/N\},\qquad
+        S_N=W/T_N\le\frac{W}{\max\{24,(W-24)/N\}}.
+        \]
+  \item The upper limit is $W/24\simeq5.69$. Each busy worker costs
+        the supervisor $5\%$ of a tick for status checks. Workers also wait.
+\end{itemize}
+\takeaway{At six workers $W/T_6=4.01$. Compared with one worker
+\emph{plus} the supervisor, $T_1/T_6=124.5/34.0=3.66$.}
+\end{frame}
+
+\begin{frame}{Example 3: a supervisor and its workers}
+\small
+Each busy worker takes one policy step per tick, with zero to three tool calls.
+A supervisor briefs or verifies. The plot divides the same serial reference
+by each elapsed time. Without a ledger, briefings disappear and work changes,
+so the fixed-work bound no longer applies.
+\begin{center}
+\includegraphics[width=0.74\textwidth]{week14_team.pdf}
+\end{center}
+\vspace{-1ex}
+\begin{columns}[T]
+\begin{column}{0.44\textwidth}
+\scriptsize\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+workers & 1 & 2 & 4 & 6 & 12\\
+\midrule
+speedup, a ledger & $1.1$ & $2.0$ & $3.4$ & $4.0$ & $4.0$\\
+a chain of vials & $1.1$ & $1.1$ & $1.1$ & $1.1$ & $1.1$\\
+no ledger & $1.20$ & $2.26$ & $3.99$ & $5.33$ & $6.61$\\
+\quad overshoots of 12 & $0$ & $1.22$ & $2.50$ & $3.52$ & $6.05$\\
+\bottomrule
+\end{tabular}
+\end{column}
+\begin{column}{0.54\textwidth}
+\footnotesize
+\textbf{No ledger.} Two workers can read the same empty vial and
+both add liquid with different keys. A report cancels stale work,
+but it cannot undo an overshoot.
+With four uncalibrated workers, trusting reports releases $1.07$ wrong
+vials per batch. Independent verification cuts this to $0.01$ and sends
+$1.34$ to a person.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{insight}[``let us use a team of agents'']
+\question{Six and twelve workers both give speedup $4.0$.
+Without a ledger twelve reach $6.61$ but take $175.7$ actions instead
+of $136.6$ and overshoot $6.05$ vials. Is a team worthwhile?}
+\answer{Four questions, all of which have numbers as answers.
+\begin{itemize}
+  \item \emph{Independent jobs?} In a chain each vial waits for the
+        previous release or handoff.
+  \item \emph{What is serial?} The supervisor's share bounds the speedup.
+        Beyond six workers the supervisor is the bottleneck.
+  \item \emph{Who owns each vial?} Concurrent doses can ruin it.
+  \item \emph{What is time worth?} If setting up a worker costs 10 actions,
+        the best team has 1 worker when a tick is worth nothing, 2 at $0.5$
+        actions, 4 at $2$, and 6 at $10$.
+\end{itemize}}
+\takeaway{Use several agents only if $V_N-V_1>C_{\text{coord}}(N)$, measured
+against the single agent on the same tasks.}
+\end{insight}
+
+%% =====================================================================
+\section{Applications, evaluation and deployment}
+
+\begin{frame}{Agents as operational systems}
+\small
+\begin{center}\scriptsize
+\begin{tabular}{@{}lll@{}}
+\toprule
+application & roles & what is authoritative\\
+\midrule
+research (literature, the web) & a lead, parallel searchers, a citation checker & sources; claims aligned with them\\
+software engineering & explorer, planner, implementers, reviewer & compilation, tests, a maintainer\\
+scientific computing & hypothesis, implementation, run, benchmark & convergence, invariants, references\\
+data and analytics & read-only queries, computation, review & lineage from every number to a query\\
+operations, energy & forecasts, optimization, procurement, risk & constraints of plant or grid, the operator\\
+healthcare & cohorts, synthesis of evidence, checks & a qualified person who decides\\
+security & triage, hunting, reproduction in a sandbox & approval of every change in production\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Two reported cases.} Anthropic's research system (a lead agent,
+parallel subagents, a citation agent) is reported to improve an internal
+evaluation of broad research questions by $90\%$ over a single agent, at
+about 15 times the tokens of a chat. Microsoft's Magentic-One has an
+orchestrator with ledgers of task and progress, and specialists which
+browse, read files, write code and run it.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{Six planes of a system in production:} experience (intent, status,
+approval); control (routing, states, budgets, stopping); agents (policies,
+roles, context); capabilities (tools, domain models, solvers); trust
+(identity, permissions, sandbox); evidence (traces, artifacts,
+evaluations).
+\end{column}
+\end{columns}
+\takeaway{The model lives in one of the six planes. Reliability in
+production is made in the other five.}
+\end{frame}
+
+\begin{frame}{Evaluate the trajectory, on the frontier of cost and quality}
+\small
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+An agent can give a plausible answer after unsafe, wasteful or
+irreproducible actions. Score the whole trajectory: the outcome, the
+process (valid, efficient, permitted actions), the evidence behind the
+claims, less cost and risk.
+\begin{center}\scriptsize
+\begin{tabular}{@{}lll@{}}
+\toprule
+grader & strength & limitation\\
+\midrule
+executable & exact tests, tolerances & what was encoded\\
+reference & approved results & expensive to make\\
+a model & rubrics at scale & bias, drift\\
+an expert & judgment & costly, variable\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{In our examples} the grader was a perfect instrument outside the
+agent. The one call \emph{reported} all vials it delivered as right; at a
+rate of surprises of $0.05$, $82.9\%$ were right and $14.5\%$ were not.
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{Uncertainty.} For success near $90\%$ on 50 independent tasks,
+the standard error is 4.2 percentage points. For two independent groups
+of 50 the difference has SE 6 points. On matched tasks use paired differences.
+
+\medskip
+\textbf{Offline and online:} fixed tasks, ablations and injected failures
+before deployment; rates of success and escalation, drift and corrections
+by people afterwards.
+
+\medskip
+\textbf{Compare at a fixed surprise rate.} Apply the quality and
+risk limits first, then choose the least costly feasible design.
+\end{column}
+\end{columns}
+\takeaway{Use executable evidence first, model graders for what is semantic,
+and experts for what has consequences.}
+\end{frame}
+
+\begin{frame}{Security, and autonomy in steps}
+\small
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\textbf{Security follows the whole path of an action}
+\begin{center}\scriptsize
+\begin{tabular}{@{}ll@{}}
+\toprule
+threat & control\\
+\midrule
+prompt injection & separate data from instructions\\
+exfiltration of data & scoped access, filters on output\\
+confused deputy & bind the action to the intent\\
+compromised tool or prompt & pinned versions, isolation\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{A sequence for building}
+\begin{enumerate}
+  \item a task contract and representative trajectories;
+  \item a baseline: one call or a workflow;
+  \item typed tools with narrow permissions and tests;
+  \item state, budgets, stopping, traces, recovery;
+  \item an agent loop only where replanning is needed;
+  \item workers only for measured gains.
+\end{enumerate}
+\end{column}
+\begin{column}{0.45\textwidth}
+\textbf{Deployment raises the consequence gradually}
+\begin{center}
+\begin{tikzpicture}[>=Stealth,font=\scriptsize,
+  box/.style={draw,rounded corners,minimum width=3.9cm,minimum height=0.45cm,align=center}]
+\node[box,fill=black!6]  (a) at (0,0)     {1. replay of historical tasks};
+\node[box,fill=black!10] (b) at (0,-0.68) {2. sandbox with synthetic tools};
+\node[box,fill=boxblue]  (c) at (0,-1.36) {3. shadow: real inputs, no effect};
+\node[box,fill=boxblue]  (d) at (0,-2.04) {4. suggest: a person executes};
+\node[box,fill=red!10]   (e) at (0,-2.72) {5. bounded autonomy};
+\draw[->] (a) -- (b); \draw[->] (b) -- (c); \draw[->] (c) -- (d); \draw[->] (d) -- (e);
+\end{tikzpicture}
+\end{center}
+Promotion needs evidence fixed in advance: stable success, an acceptable
+tail of the cost, few severe failures. The way back must be immediate, and
+rehearsed.
+\end{column}
+\end{columns}
+\takeaway{Autonomy is granted to a version of a system, for a bounded task
+and a set of permissions. It is not granted to a model in general.}
+\end{frame}
+
+\begin{frame}{Summary of week 14}
+\small
+\begin{itemize}
+  \item \textbf{Agent engineering is interface engineering.} The model
+        proposes; code validates, executes, records and stops.
+  \item \textbf{Choose the least complex design.} On the anticipated path a
+        workflow was right in $100\%$ of the vials with no model decision;
+        the agent paid nine decisions per vial and was worth them when
+        surprises were frequent, at a rate which depends on what a person
+        costs.
+  \item \textbf{The harness decides what an agent is worth.} The same policy
+        was right on $95\%$ of the benches in the full harness and on $57\%$
+        in a bare loop, with an overshoot on $22\%$. Each layer (schema,
+        state, calibration, completion, idempotent retries, stall rule)
+        catches a failure of its own.
+  \item \textbf{Several agents pay for independent work.} Six workers gave
+        a speedup of $4.0$ against a bound of $5.7$ set by the supervisor; a
+        chain gave $1.1$. Without a ledger, twelve workers overshot
+        about six vials per batch.
+  \item \textbf{Evaluate trajectories from outside,} with repeated trials
+        and their uncertainty, on the frontier of cost and quality, and
+        grant autonomy in steps.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Computer lab Friday April 30, and next week}
+\small
+\textbf{In the lab} (\texttt{week14.ipynb}), and work on project 2:
+\begin{itemize}
+  \item Exercise 1: write the task contract of the titration, and of the
+        agent you plan for project 2.
+  \item Exercise 2: give the workflow a branch for the blocked line and a
+        retry with a key. Where is the agent still better?
+  \item Exercise 3: add a slip which the harness does not catch, measure
+        what it costs, and add the check which catches it.
+  \item Exercise 4: add an approval gate: additions above $30$ $\mu$L need a
+        person who rejects $95\%$ of the wrong ones. Count the requests.
+  \item Exercise 5: let the supervisor brief two workers per tick, or
+        release vials without verifying. How do the speedup and the number
+        of wrong vials change?
+  \item Exercise 6: replace \texttt{operator} by a call to a language
+        model which returns a \texttt{Decision}. Keep the harness, record the
+        trace, and report the success rate with its standard error.
+\end{itemize}
+\textbf{Reading:} Lecture 13 of the lecture slides; Anthropic, \emph{Building
+effective agents} (2024); Kapoor et al., \emph{AI agents that matter},
+arXiv:2407.01502; Cemri et al., \emph{Why do multi-agent LLM systems fail?},
+arXiv:2503.13657; Fourney et al., \emph{Magentic-One}, arXiv:2411.04468.
+
+\medskip
+\textbf{Next week (May 5):} reinforcement learning for language models, and one task for three agents.
+\end{frame}
+
+\end{document}

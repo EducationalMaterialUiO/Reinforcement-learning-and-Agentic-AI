@@ -1,29 +1,17 @@
 """Reinforcement learning for a language model, in miniature (week 15).
 
-How is a language model which was trained to imitate text turned into one
-which does what people prefer?  The three stages, with everything small
-enough to be exact:
+A bigram model imitates a Markov source. A logistic regression learns
+pair scores from noisy comparisons of texts. The policy gradient then
+uses the fitted reward with a KL penalty relative to the frozen bigram
+reference. The expected pair score and KL are computed exactly. The
+reported utilities of sampled texts are Monte Carlo estimates.
 
-    pretraining   a bigram model (the next token given the last one) is
-                  fitted to text from a source: imitation, as in week 12
-    preferences   a person compares pairs of texts.  A reward model is
-                  fitted to the choices (the Bradley-Terry model: logistic
-                  regression on the difference of two scores)
-    fine-tuning   the language model is a policy: the text so far is the
-                  state, the next token is the action.  A policy gradient
-                  (week 3) raises the score of the reward model, with a
-                  penalty beta x KL(policy || pretrained model) which keeps
-                  the policy near the texts the reward model has seen
+The simulated reader counts the signed utility of a transition only
+once. Each occurrence of a transition whose source probability is below
+0.03 costs one point. The reward model instead uses linear counts, so
+it can reward repeating a preferred transition.
 
-The person is a function we know (`human_utility`): some word pairs are
-liked and some disliked, a liked pair counts once however often it is
-repeated, and every pair which the source language never uses costs 1.
-The reward model is linear in the counts of the pairs.  It cannot know
-that repetition does not help, and it has seen few pairs which the source
-does not use.  So we can measure what a real system cannot: the true
-utility of the policy while it is trained on the learned reward.
-
-Run:  python rlhf.py     (prints the numbers quoted on the slides)
+Run with python rlhf.py.
 """
 import numpy as np
 
@@ -70,7 +58,7 @@ def human_utility(x, grammatical, liked):
 
 # ---------------------------------------------------------------- stage 1: pretraining
 def pretrain(source, texts=2000, seed=5):
-    """The pretrained model: pair frequencies of a corpus (maximum likelihood)."""
+    """The pretrained model: pair frequencies with a half-count in every cell."""
     counts = pair_counts(sample(source, texts, np.random.default_rng(seed))).sum(axis=0) + 0.5
     return counts / counts.sum(axis=1, keepdims=True)
 
@@ -119,16 +107,22 @@ def fine_tune(reference, w, beta, world, steps=300, batch=512, rate=0.05, seed=2
     the text instead (used for the reference with the true utility).
     Returns the policy and a history [step, model reward, true utility,
     KL, distinct pairs per text]."""
+    if steps < 0 or batch < 2 or beta < 0:
+        raise ValueError("use nonnegative steps and penalty, and at least two texts")
+    if score is not None and beta != 0:
+        raise ValueError("the terminal utility comparison uses beta=0")
     rng, check = np.random.default_rng(seed), np.random.default_rng(99)
     logits = np.log(reference)
     m, s, history = np.zeros_like(logits), np.zeros_like(logits), []
     for step in range(steps + 1):
         policy = softmax(logits)
-        if step % 10 == 0:
+        if step % 10 == 0 or step == steps:
             texts = sample(policy, 2000, check)
             history.append([step, *reward_and_divergence(policy, reference, w),
                             (pair_counts(texts) > 0).sum(axis=(1, 2)).mean()])
             history[-1].insert(2, human_utility(texts, *world).mean())
+        if step == steps:  # the final measurement and returned policy must agree
+            break
         x = sample(policy, batch, rng)
         state, action = x[:, :-1], x[:, 1:]                      # the last token, and the token chosen after it
         if score is None:
@@ -140,7 +134,9 @@ def fine_tune(reference, w, beta, world, steps=300, batch=512, rate=0.05, seed=2
         gradient, chosen = np.zeros_like(logits), np.zeros(VOCABULARY)
         np.add.at(gradient, (state, action), advantage)          # d log pi(a|s) / d logits[s] = onehot(a) - pi(.|s)
         np.add.at(chosen, state.ravel(), advantage.ravel())
-        gradient = (gradient - chosen[:, None] * policy) / batch
+        # Centering on a batch that includes the current text shrinks the
+        # expected gradient by (B-1)/B. This is the leave-one-out correction.
+        gradient = (gradient - chosen[:, None] * policy) / (batch - 1)
         m, s = 0.9 * m + 0.1 * gradient, 0.999 * s + 0.001 * gradient**2                    # Adam
         logits = logits + rate * (m / (1 - 0.9**(step + 1))) / (np.sqrt(s / (1 - 0.999**(step + 1))) + 1e-8)
     return softmax(logits), np.array(history)
@@ -183,18 +179,22 @@ def agreement(w, reference, grammatical, liked, policy=None, n=4000, seed=11):
     model = ((pair_counts(a) - pair_counts(b)) * w).sum(axis=(1, 2))
     person = human_utility(a, grammatical, liked) - human_utility(b, grammatical, liked)
     decided = person != 0
-    return float(((model > 0) == (person > 0))[decided].mean())
+    if not decided.any():
+        return float("nan")
+    # No preference for either ordering when the predicted scores tie.
+    wins = np.sign(model[decided]) * np.sign(person[decided])
+    return float(((1 + wins) / 2).mean())
 
 
 if __name__ == "__main__":
     source, grammatical, liked = make_language(0)
     world = (grammatical, liked)
     reference = pretrain(source)
-    print(f"One language: {grammatical.sum()} of {VOCABULARY**2} pairs are used; the person likes {(liked > 0).sum()} "
+    print(f"One language: {grammatical.sum()} of {VOCABULARY**2} pairs meet the grammar threshold; the person likes {(liked > 0).sum()} "
           f"and dislikes {(liked < 0).sum()} of them")
     w = fit_reward_model(*collect_preferences(reference, grammatical, liked))
     print(f"Reward model from 300 comparisons: agrees with the person on {100 * agreement(w, reference, *world):.1f}% "
-          f"of new pairs of texts of the pretrained model")
+          f"of held-out comparisons with nonzero utility difference")
     print("Fine-tuning: step, model reward, true utility, KL, distinct pairs per text")
     policies = {}
     for beta in (0.0, 0.5):

@@ -33,6 +33,8 @@ def epsilon_greedy(Q, state, epsilon, rng):
 
 def td_control(env, method, episodes=500, alpha=0.5, gamma=1.0, epsilon=0.1, seed=0):
     """Tabular TD control.  Returns Q and the sum of rewards of every episode."""
+    if method not in ("sarsa", "q-learning", "expected sarsa"):
+        raise ValueError("Unknown control method")
     rng = np.random.default_rng(seed)
     n_actions = env.action_space.n
     Q = np.zeros((env.observation_space.n, n_actions))

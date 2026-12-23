@@ -9,6 +9,7 @@ b = P(A).  It can
     simulate   run a calculation which is right with probability 0.97;
                cost 0.30; at most once
 
+Assume symmetric errors and conditional independence given the answer.
 After a tool call the belief is updated by Bayes' rule.  This is the sensing
 problem of week 8 with two sensors.  The belief (with the calls which are
 left) is the state, and the Bellman equation on beliefs gives the optimal
@@ -33,12 +34,19 @@ PRIORS = np.linspace(0.5, 0.99, 50)                                # the questio
 def bayes(b, accuracy, says_a):
     """The belief in A after a tool reported A (or B)."""
     like_a, like_b = (accuracy, 1 - accuracy) if says_a else (1 - accuracy, accuracy)
-    return like_a * b / (like_a * b + like_b * (1 - b))
+    if not (0 <= b <= 1 and 0 <= accuracy <= 1):
+        raise ValueError("prior and accuracy must be probabilities")
+    mass = like_a * b + like_b * (1 - b)
+    # An impossible report has zero weight in the Bellman sum.
+    return like_a * b / mass if mass else b
 
 
 @lru_cache(maxsize=None)
 def optimal(b, retrievals=BUDGET[0], simulations=BUDGET[1]):
     """Bellman equation on the belief: (value, best action)."""
+    if not 0 <= b <= 1 or any(not isinstance(t, (int, np.integer)) or t < 0
+                             for t in (retrievals, simulations)):
+        raise ValueError("invalid belief or remaining budget")
     best = (abs(2 * b - 1), "answer")
     for tool, left in (("retrieve", retrievals), ("simulate", simulations)):
         if left == 0:
@@ -78,6 +86,9 @@ def expected(rule, p, b=None, retrievals=BUDGET[0], simulations=BUDGET[1]):
     if action == "answer":
         right = p if b >= 0.5 else 1 - p
         return np.array([2 * right - 1, right, 0.0, 0.0])
+    if action not in TOOLS or (action == "retrieve" and retrievals <= 0) or (
+            action == "simulate" and simulations <= 0):
+        raise ValueError("rule chose an unavailable tool")
     accuracy, cost = TOOLS[action]
     rest = (retrievals - (action == "retrieve"), simulations - (action == "simulate"))
     says_a = accuracy * p + (1 - accuracy) * (1 - p)
@@ -89,6 +100,12 @@ def expected(rule, p, b=None, retrievals=BUDGET[0], simulations=BUDGET[1]):
 def miscalibrated(p, k):
     """The belief of a model whose log-odds are k times the true ones:
     k > 1 overconfident, k < 1 underconfident."""
+    if not 0 <= p <= 1 or not np.isfinite(k) or k < 0:
+        raise ValueError("invalid probability or calibration factor")
+    if k == 0:
+        return 0.5
+    if p in (0, 1):
+        return p
     return 1 / (1 + ((1 - p) / p)**k)
 
 
@@ -98,7 +115,7 @@ def average(rule, k=1.0):
 
 
 def regions(retrievals=BUDGET[0], simulations=BUDGET[1], n=5001):
-    """The intervals of the belief (0.5 to 1) in which each action is optimal."""
+    """First and last grid points for each optimal first action on [0.5, 1]."""
     beliefs = np.linspace(0.5, 1.0, n)
     actions = [optimal_rule(b, retrievals, simulations) for b in beliefs]
     out, start = [], 0
@@ -112,8 +129,8 @@ def regions(retrievals=BUDGET[0], simulations=BUDGET[1], n=5001):
 if __name__ == "__main__":
     print("Optimal first action by the belief in the more likely answer (both tools available):")
     for action, low, high in regions():
-        print(f"  {low:.3f} to {high:.3f}: {action}")
-    print("  with no simulation left:", ", ".join(f"{a} {lo:.3f}-{hi:.3f}" for a, lo, hi in regions(2, 0)))
+        print(f"  {low:.4f} to {high:.4f}: {action}")
+    print("  with no simulation left:", ", ".join(f"{a} {lo:.4f}-{hi:.4f}" for a, lo, hi in regions(2, 0)))
     print("Value at b = 0.5, 0.7, 0.9: answer directly "
           + ", ".join(f"{abs(2 * b - 1):.3f}" for b in (0.5, 0.7, 0.9)) + "; optimal "
           + ", ".join(f"{optimal(b)[0]:.3f}" for b in (0.5, 0.7, 0.9)))

@@ -1,0 +1,1046 @@
+%% FYS4425/9425, spring 2027.  Week 3, Wednesday February 3, 2027.
+%% A neural network as policy: the policy gradient, a critic as baseline,
+%% and proximal policy optimization (PPO) for the controlled oscillator of
+%% weeks 1 and 2, compared with the grid policy and bound of week 2.  A first
+%% look at agents at the end.
+%% Sources (all in doc/BookML/FYS4425 of the MachineLearning repository):
+%%   IntroSlides/main.tex, slides 25-84, and IntroSlides/code/ppo_oscillator.py
+%%   LectureSlides/Lecture 4 and 5 (notation for function approximation)
+%% The figures week3_*.pdf are written by make_week3_figures.py; the same
+%% code is in week3.ipynb.  Every number quoted here is printed by ppo.py or
+%% make_week3_figures.py (PyTorch 2.15, one thread; see the archived
+%% Chapter 20 run for the reference values).
+%% Build:  pdflatex week3.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\graphicspath{{./}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+\newcommand{\takeaway}[1]{\begin{block}{}#1\end{block}}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\cS}{\mathcal{S}}
+\newcommand{\cA}{\mathcal{A}}
+\newcommand{\old}{\mathrm{old}}
+\newcommand{\pit}{\pi_{\bm{\theta}}}
+\newcommand{\vhat}{\hat v}
+\definecolor{boxblue}{RGB}{225,236,246}
+\definecolor{dblue}{RGB}{0,68,136}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 3: A Neural Network as Policy}
+\subtitle{The policy gradient, a critic as baseline, and proximal policy
+  optimization for the controlled oscillator; a first look at agents\\[3pt]
+  \small FYS4425/9425 Reinforcement Learning and AI Agents for the Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Wednesday February 3, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 3}
+\small
+\textbf{Lecture, Wednesday February 3 (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{A network as policy:} one small network with two outputs, an
+        actor which chooses the force and a critic which estimates the value
+  \item \textbf{The policy gradient:} how to improve a policy from sampled
+        episodes without the model, and why a baseline helps
+  \item \textbf{Proximal policy optimization (PPO):} how to use a batch of
+        episodes for many gradient steps without fooling ourselves
+  \item \textbf{Results for the oscillator:} learning curves, a held-out test,
+        and the comparison with the grid reference of week 2
+  \item \textbf{A first look at agents:} the same loop with tools in place of
+        forces
+\end{itemize}
+\medskip
+\textbf{Computer lab, Friday February 5:} the notebook of the week
+(\texttt{week3.ipynb}) and its exercises. You need PyTorch from this week on.
+
+\medskip
+\textbf{Material of the week:} these slides, \texttt{week3.ipynb}, and the
+programs \texttt{ppo.py} and \texttt{make\_week3\_figures.py} (with
+\texttt{oscillator.py} and \texttt{dp\_oscillator.py} from weeks 1 and 2).
+The lecture follows the introduction to the course (the slides on the
+controlled oscillator), now with the references of week 2 at hand.
+\end{frame}
+
+\begin{frame}{Where we were: a ladder of references for the oscillator}
+\small
+A unit mass on a spring is pushed with $f_t\in\{-2,0,+2\}$, 80 times; the
+reward of a step is $-\Delta t\,[x_{t+1}^2+0.1v_{t+1}^2+0.02f_t^2]$. Mean
+return on the 256 test starts:
+\begin{center}
+\begin{tabular}{lcl}
+\toprule
+Policy & Mean return & How we got it\\
+\midrule
+uniform random & $-6.22$ & week 1, written by hand\\
+no force & $-2.76$ & week 1\\
+feedback, force closest to $-2x-2v$ & $-0.69$ & week 1, gains not tuned\\
+\textbf{grid policy with three forces} & $-0.478$ & week 2, dynamic programming\\
+any real force (linear--quadratic regulator) & $-0.396$ & week 2, an upper bound\\
+\bottomrule
+\end{tabular}
+\end{center}
+Dynamic programming used two things we will rarely have:
+\begin{itemize}
+  \item \textbf{the model}, evaluated for every state and every force;
+  \item \textbf{a table} over the state space, $321\times321$ numbers per
+        time step.
+\end{itemize}
+\takeaway{Today we give up both. A network with 1316 parameters replaces the
+table, and it learns from sampled episodes only. Where on the ladder does
+it end?}
+\end{frame}
+
+\begin{frame}{Where today's method sits}
+\small
+\begin{tabular}{@{}p{.22\textwidth}p{.33\textwidth}p{.37\textwidth}@{}}
+\toprule
+Family & What is learned & How decisions are made\\
+\midrule
+Value-based & action values $Q(s,a)$ & compare the values of the actions
+  (Monte Carlo control of week 2, Q-learning of week 4)\\[4pt]
+Policy-gradient & the policy $\pit(a\mid s)$ itself & sample from the
+  policy; change $\bm{\theta}$ so that good actions become more likely\\[4pt]
+Actor--critic & a policy and a value estimate & the value estimate (critic)
+  tells the policy (actor) what was better than expected\\[4pt]
+\textbf{PPO, today} & actor and state-value critic in one network & as
+  actor--critic, with each batch of episodes reused several times\\
+\bottomrule
+\end{tabular}
+
+\medskip
+\textbf{What we keep from week 2:} the returns $G_t$ of complete sampled
+episodes. Today is Monte Carlo learning with a network in place of the
+table, for the policy and for the values.
+
+\medskip
+\textbf{What is new:} tables become functions with parameters, updates
+become gradient steps, and one sample changes the output for many states at
+once.
+\end{frame}
+
+%% =====================================================================
+\section{A network as policy}
+
+\begin{frame}{One feed-forward network, two different questions}
+\centering
+\begin{tikzpicture}[>=Latex,font=\small,
+  box/.style={draw=dblue,rounded corners,fill=boxblue,align=center,minimum height=11mm}]
+\node[box,text width=27mm] (s) {three inputs\\$x/1.5,\;v/1.5,\;1-t/H$};
+\node[box,text width=21mm,right=6mm of s] (h1) {32 neurons\\$\tanh$};
+\node[box,text width=21mm,right=6mm of h1] (h2) {32 neurons\\$\tanh$};
+\node[box,text width=33mm,above right=2mm and 9mm of h2] (a) {\textbf{actor}\\3 scores, one per force};
+\node[box,text width=33mm,below right=2mm and 9mm of h2] (v) {\textbf{critic}\\1 number, the value};
+\draw[->,thick] (s)--(h1);\draw[->,thick](h1)--(h2);
+\draw[->,thick](h2.east)--(a.west);\draw[->,thick](h2.east)--(v.west);
+\end{tikzpicture}
+
+\raggedright\small
+\medskip
+\begin{description}
+  \item[Actor] Which force should I choose in this state? The answer is a
+        probability for each of the three forces: the policy
+        $\pit(a\mid s)$.
+  \item[Critic] How much reward do I expect from here on? The answer is one
+        number, an estimate $\vhat(s;\bm{w})\approx v_\pi(s)$ of the
+        state value of the present policy.
+\end{description}
+\begin{itemize}
+  \item The input is the state of week 1, $(x_t,v_t,t)$. The division by
+        $1.5$ and the form $1-t/H$ only bring the three numbers to a
+        similar scale.
+  \item The two heads share the hidden layers. The network has
+        $(3\cdot32+32)+(32\cdot32+32)+(32\cdot3+3)+(32+1)=1316$ parameters.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The actor: from three scores to a force}
+\small
+The actor outputs three unrestricted scores, the \textbf{logits}
+$z_0,z_1,z_2$ for the forces $-2,0,+2$. The softmax turns them into
+probabilities,
+\[
+  \pit(a\mid s)=\frac{e^{z_a}}{e^{z_0}+e^{z_1}+e^{z_2}},\qquad a=0,1,2 .
+\]
+An example with the logits $(-0.2,\,0.3,\,0.8)$:
+\begin{center}
+\begin{tabular}{crrrr}
+\toprule
+$a$ & force & logit $z_a$ & $e^{z_a}$ & probability\\
+\midrule
+0 & $-2$ & $-0.2$ & $0.819$ & $0.186$\\
+1 & $0$ & $0.3$ & $1.350$ & $0.307$\\
+2 & $+2$ & $0.8$ & $2.226$ & $0.506$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{description}
+  \item[Sampling] draw the force with these probabilities: $+2$ about half
+        of the time. This is how the network explores, and how it acts during
+        training.
+  \item[Greedy] always take the most probable force, here $+2$.
+\end{description}
+Small initial actor weights give logits close to zero. At first the three
+forces are nearly equally likely.
+\end{frame}
+
+\begin{frame}[fragile]{The actor and the critic are ordinary PyTorch layers}
+\small
+\begin{lstlisting}
+class ActorCritic(nn.Module):
+    """Shared features; three policy logits (actor) and one value (critic)."""
+
+    def __init__(self, hidden=32):
+        super().__init__()
+        self.features = nn.Sequential(nn.Linear(3, hidden), nn.Tanh(),
+                                      nn.Linear(hidden, hidden), nn.Tanh())
+        self.actor = nn.Linear(hidden, 3)
+        self.critic = nn.Linear(hidden, 1)
+        ...                                    # initialization, see ppo.py
+
+    def forward(self, obs):
+        h = self.features(obs)
+        return Categorical(logits=self.actor(h)), self.critic(h).squeeze(-1)
+
+dist, value = model(obs)             # obs: one row (x/1.5, v/1.5, 1 - t/H) per episode
+action = dist.sample()               # explore: draw a force for every episode
+log_prob = dist.log_prob(action)     # log pi(a | s), the quantity we will differentiate
+\end{lstlisting}
+\texttt{Categorical} is the softmax distribution over the three actions. It
+gives us samples, log probabilities and the entropy. Nothing in this
+network is specific to reinforcement learning. What is new is the loss.
+\end{frame}
+
+%% =====================================================================
+\section{The policy gradient}
+
+\begin{frame}{The objective, and why it is awkward}
+\small
+We want the parameters which maximize the expected return of week 1,
+\[
+  J(\bm{\theta})=\E_{\tau\sim\mathrm{P}_{\bm{\theta}}}[G_0(\tau)]
+  =\sum_\tau \mathrm{P}_{\bm{\theta}}(\tau)\,G_0(\tau),\qquad
+  \mathrm{P}_{\bm{\theta}}(\tau)=\mu_0(s_0)\prod_{t=0}^{H-1}
+  \pit(a_t\mid s_t)\,p(s_{t+1},r_{t+1}\mid s_t,a_t).
+\]
+Compare with supervised learning, where the cost is an average of a
+differentiable loss over \emph{fixed} data. Here
+\begin{itemize}
+  \item nobody tells the network which force was right. The observed rewards
+        supply targets for learning the value function.
+  \item the parameters do not enter the return of a given trajectory at all.
+        They enter through the \emph{probability} of the trajectory;
+  \item a sampled action is a discrete draw, and the environment may be a
+        laboratory. We cannot backpropagate through either.
+\end{itemize}
+\takeaway{We need the gradient of an expectation with respect to the
+parameters of the distribution we sample from, estimated from the samples
+themselves.}
+\end{frame}
+
+\begin{frame}{The log-derivative identity}
+\small
+Take a discrete random outcome $y$ with probability $p_{\bm{\theta}}(y)$ and
+a score $F(y)$ which does not depend on $\bm{\theta}$. With
+$\nabla p=p\,\nabla\log p$,
+\begin{align*}
+ \nabla_{\bm{\theta}}\,\E[F]
+   &=\sum_yF(y)\,\nabla_{\bm{\theta}}p_{\bm{\theta}}(y)\\
+   &=\sum_yp_{\bm{\theta}}(y)\,F(y)\,\nabla_{\bm{\theta}}\log p_{\bm{\theta}}(y)
+    =\E\bigl[F(y)\,\nabla_{\bm{\theta}}\log p_{\bm{\theta}}(y)\bigr].
+\end{align*}
+The gradient of an expectation has become an expectation again, of a
+quantity we can compute for each sample. So we can estimate it by an
+average over samples:
+\[
+  \nabla_{\bm{\theta}}\,\E[F]\approx\frac1N\sum_{i=1}^{N}
+  F(y_i)\,\nabla_{\bm{\theta}}\log p_{\bm{\theta}}(y_i),\qquad
+  y_i\sim p_{\bm{\theta}}.
+\]
+\begin{itemize}
+  \item A positive sample weight pushes up the log probability of the
+        sampled outcome. A negative weight reverses that contribution.
+  \item We differentiate $\log p_{\bm{\theta}}(y)$ for the outcome which was
+        drawn. We do not differentiate through the draw.
+\end{itemize}
+You may know this from variational Monte Carlo: it is how the energy is
+differentiated with respect to the parameters of the trial wave function.
+\end{frame}
+
+\begin{frame}{For a trajectory only the policy factors depend on the parameters}
+\small
+Apply the identity with $y=\tau$ and $F=G_0$. In
+$\log\mathrm{P}_{\bm{\theta}}(\tau)$ the initial distribution $\mu_0$ and
+the kernel $p$ are additive terms without $\bm{\theta}$:
+\[
+  \nabla_{\bm{\theta}}\log\mathrm{P}_{\bm{\theta}}(\tau)
+  =\sum_{t=0}^{H-1}\nabla_{\bm{\theta}}\log\pit(a_t\mid s_t).
+\]
+\textbf{The model has dropped out.} One more simplification: an action
+cannot change rewards which were received before it, so in expectation only
+the rewards from time $t$ on matter for the action at time $t$.
+\begin{block}{The policy gradient (REINFORCE)}
+\[
+  \nabla_{\bm{\theta}}J(\bm{\theta})=\E_{\pit}\Bigl[\sum_{t=0}^{H-1}
+  \gamma^t G_t\,\nabla_{\bm{\theta}}\log\pit(A_t\mid S_t)\Bigr].
+\]
+\end{block}
+For the oscillator $\gamma=1$. Compute returns backwards and minimize
+\[
+  \ell(\bm{\theta})=-\frac1B\sum_{i=1}^{B}g_i\,\log\pit(a_i\mid s_i)
+\]
+over $B$ transitions, holding the returns fixed. With the same $H$ in
+every episode, averaging over transitions scales the gradient by $1/H$.
+\end{frame}
+
+\begin{frame}{Why does $\gamma^t$ appear outside the return $G_t$?}
+\small
+Let $Z_t=\nabla_{\bm{\theta}}\log\pit(A_t\mid S_t)$.
+The score has conditional mean zero given the history before $A_t$,
+since $\sum_a\nabla_{\bm{\theta}}\pit(a\mid S_t)=0$. Write
+\[
+ G_0=\underbrace{\sum_{k=0}^{t-1}\gamma^k R_{k+1}}_{\text{already observed}}
+      +\gamma^t\underbrace{\sum_{k=t}^{H-1}\gamma^{k-t}R_{k+1}}_{G_t}.
+\]
+Multiplying by $Z_t$ and averaging eliminates the first sum.
+The factor $\gamma^t$ discounts from the start to decision $t$.
+The factors inside $G_t$ discount from that decision to its rewards.
+\begin{block}{Two decisions}
+If $R_1=1$, $R_2=2$ and $\gamma=0.9$, the score weights are
+$G_0=2.8$ and $\gamma G_1=1.8$. Both include the same discounted
+contribution from the last reward.
+\end{block}
+\end{frame}
+
+\begin{frame}{What one sample does to the three logits}
+\small
+For the softmax policy the derivative of the log probability with respect to
+the logits is
+\[
+  \frac{\partial\log\pi(a\mid s)}{\partial z_j}=\mathbb{I}[j=a]-\pi(j\mid s),
+\]
+the same expression as for the cross entropy in classification, with the
+sampled action in the role of the label.
+
+\medskip
+\textbf{Example:} $\pi=(0.2,0.3,0.5)$, the action $a=2$ was sampled, and the
+weight of the sample is $+0.4$:
+\[
+  \nabla_{\bm z}\log\pi(2\mid s)=(-0.2,\,-0.3,\,+0.5),\qquad
+  0.4\,\nabla_{\bm z}\log\pi=(-0.08,\,-0.12,\,+0.20).
+\]
+Gradient ascent raises the logit of the chosen action and lowers the two
+others. With a negative weight the direction is reversed.
+
+\medskip
+\takeaway{Policy-gradient learning is classification in which the ``label''
+is the action we happened to try, and the weight of the example says how
+well it went.}
+\medskip
+The real update averages over many samples and changes the shared weights,
+so the probabilities of neighboring states move as well.
+\end{frame}
+
+\begin{frame}{A baseline: compare with what was expected}
+\small
+Oscillator returns are nonpositive. A negative return alone pushes down
+the sampled action's log probability, even after a relatively good choice.
+A baseline lets us measure improvement over the expected outcome.
+
+\medskip
+We may subtract from $G_t$ any number $b(s)$ which does not depend on the
+action, because
+\[
+  \E_{a\sim\pit}\bigl[b(s)\,\nabla_{\bm{\theta}}\log\pit(a\mid s)\bigr]
+  =b(s)\sum_a\nabla_{\bm{\theta}}\pit(a\mid s)
+  =b(s)\,\nabla_{\bm{\theta}}1=0 .
+\]
+The natural choice is the value of the state. The critic supplies it:
+\[
+  \hat A_t=G_t-\vhat(S_t;\bm{w}_\old),\qquad
+  \text{the sampled \textbf{advantage}: better or worse than expected.}
+\]
+\begin{center}
+\begin{tabular}{rrl}
+\toprule
+critic predicts & return $G_t$ & advantage and effect\\
+\midrule
+$-1.10$ & $-0.70$ & $+0.40$: make the action more likely\\
+$-1.10$ & $-1.60$ & $-0.50$: make the action less likely\\
+\bottomrule
+\end{tabular}
+\end{center}
+The mean gradient is unchanged. A good baseline can reduce variance.
+The exact value baseline gives conditional mean $q_\pi(s,a)-v_\pi(s)$.
+\end{frame}
+
+\begin{frame}{Can a baseline make the gradient noisier?}
+\small
+Choose action $a=1$ with probability $p=\mathrm{sigmoid}(\theta)$ and
+receive reward $2a$. At $\theta=0$, $p=1/2$ and the score is $a-p$.
+Each action is equally likely. The sample gradient is $(2a-b)(a-p)$.
+\begin{center}
+\begin{tabular}{lrrrr}
+\toprule
+Baseline $b$ & $a=0$ & $a=1$ & Mean & Variance\\
+\midrule
+$0$ & $0$ & $1$ & $0.5$ & $0.25$\\
+$1$ (mean reward) & $0.5$ & $0.5$ & $0.5$ & $0$\\
+$4$ & $2$ & $-1$ & $0.5$ & $2.25$\\
+\bottomrule
+\end{tabular}
+\end{center}
+A poor prediction can increase variance. Freeze the baseline before
+sampling the action and treat it as a constant in the actor loss.
+
+\medskip
+Subtracting a batch mean and dividing by a batch standard deviation
+uses the sampled actions themselves. These steps help with numerical
+scale, but the baseline identity alone gives no guarantee of unbiasedness.
+\end{frame}
+
+\begin{frame}{The critic is Monte Carlo prediction with a network}
+\small
+In week 2 we estimated $v_\pi(s)$ by the average of the returns observed
+after visits to $s$, one table entry per state. The critic does the same by
+regression: each stored state is paired with the return which followed it,
+\[
+  L_V(\bm{w})=\frac1B\sum_{i=1}^{B}\bigl[\vhat(s_i;\bm{w})-g_i\bigr]^2 .
+\]
+\begin{itemize}
+  \item Minimizing a squared error gives the conditional mean,
+        $\E[G_t\mid S_t=s]=v_\pi(s)$. The table average of week 2 is the
+        special case with one parameter per state.
+  \item A network \emph{generalizes}: a return observed at $(x,v)$ also
+        moves the estimate at nearby states. This is what a table cannot do,
+        and what makes large state spaces possible.
+  \item The policy changes during training, so the critic chases a moving
+        target, the value of the \emph{present} policy.
+\end{itemize}
+\medskip
+\textbf{Actor--critic in one sentence:} the critic learns to predict the
+return, and the actor is told for each action whether the outcome was better
+or worse than the prediction.
+\end{frame}
+
+\begin{insight}[we know the equations of motion]
+\question{For the oscillator we know the simulator, and it is
+differentiable in $x$, $v$ and $f$. Why do we estimate the gradient with the
+log-derivative identity, from noisy samples, and not by backpropagating the
+return through the 80 steps of the simulator? Give one reason which is
+specific to our task and one which is general.}
+\answer{\textbf{Specific:} the action is a choice among three forces. A
+discrete choice has no derivative; the return is not a differentiable
+function of ``which of three''. (With a continuous force we could
+differentiate through the simulator, and for a known linear model with a
+quadratic cost this leads back to the regulator of week 2.)
+
+\textbf{General:} the identity needs no model at all. The environment may be
+an experiment, a simulation code without derivatives, or a process with
+noise we cannot write down. All we need is to act and to record what came
+back.
+
+The price is variance: we get the gradient from samples, and we will need
+many of them. When a differentiable model is available, using it is usually
+far more efficient. Knowing which situation you are in is part of the
+physics.}
+\end{insight}
+
+%% =====================================================================
+\section{Proximal policy optimization}
+
+\begin{frame}{The problem with one gradient step per batch}
+\small
+A batch here is 32 episodes of 80 decisions: 2560 transitions. The policy
+gradient uses them for \textbf{one} gradient step. Then the policy has
+changed, the gradient formula asks for samples from the \emph{new} policy,
+and the batch is thrown away.
+
+\medskip
+Experience is the expensive part: a transition may be a measurement or a
+long simulation. Can we take several steps on the same batch?
+
+\medskip
+After the first step the data come from an old policy
+$\pi_\old=\pi_{\bm{\theta}_\old}$. For each stored transition we compare the
+probability of the \emph{same action in the same state} under the present
+and the old parameters,
+\[
+  \rho_t(\bm{\theta})=\frac{\pit(A_t\mid S_t)}{\pi_\old(A_t\mid S_t)} .
+\]
+\begin{center}
+\begin{tabular}{cccl}
+\toprule
+old probability & present probability & ratio $\rho_t$ & \\
+\midrule
+$0.20$ & $0.20$ & $1.0$ & unchanged\\
+$0.20$ & $0.26$ & $1.3$ & 30\% more likely\\
+$0.20$ & $0.14$ & $0.7$ & 30\% less likely\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{frame}
+
+\begin{frame}{A surrogate objective built from the stored batch}
+\small
+\[
+  L(\bm{\theta})=\frac1B\sum_{i=1}^{B}\rho_i(\bm{\theta})\,\tilde A_i,
+  \qquad \rho_i(\bm{\theta}_\old)=1 .
+\]
+\begin{itemize}
+  \item $\tilde A_i$ is the advantage, fixed when the batch was collected.
+        In the code it is standardized over the batch, $\tilde A_i=(\hat
+        A_i-\bar A)/\sigma_A$, which keeps the size of the gradient
+        comparable from batch to batch.
+  \item At the old parameters the gradient of $L$ equals the sampled score
+        update with these same fixed weights, since
+        $\nabla_{\bm{\theta}}\rho=\rho\,\nabla_{\bm{\theta}}\log\pit$ and
+        $\rho=1$ there.
+  \item Positive advantage: $L$ grows when the action is made more likely.
+        Negative advantage: $L$ grows when it is made less likely.
+\end{itemize}
+\medskip
+\textbf{The danger.} $L$ is built from states and returns which the
+\emph{old} policy produced. It is a good guide close to $\bm{\theta}_\old$.
+Far away it is not: a very different policy would visit other states and
+collect other returns, and the batch knows nothing about those. If we
+maximize $L$ without restraint, we move to where the batch stops being
+valid.
+
+\medskip
+\takeaway{The ratio reweights actions at stored states. It leaves the
+distribution of visited states unchanged in the batch.}
+\end{frame}
+
+\begin{frame}{The clipped objective}
+\small
+\[
+  \ell_i^{\rm clip}=\min\Bigl(\rho_i\,\tilde A_i,\;
+  \mathrm{clip}(\rho_i,\,0.8,\,1.2)\,\tilde A_i\Bigr),\qquad
+  L^{\rm clip}(\bm{\theta})=\frac1B\sum_i\ell_i^{\rm clip}
+  \quad\text{(to be maximized).}
+\]
+\centering
+\includegraphics[width=.74\textwidth]{week3_clipping.pdf}
+
+\raggedright
+\begin{itemize}
+  \item \textbf{Positive advantage:} once the action is 20\% more likely than
+        before, this sample gives no further reward for increasing its
+        probability.
+  \item \textbf{Negative advantage:} once it is 20\% less likely, no further
+        reward for decreasing it.
+  \item The minimum keeps the penalty for moving in the \emph{wrong}
+        direction: the unclipped branch is still active there.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{A clipped objective can still have a large ratio}
+\small
+An action's probability rose from $0.20$ to $0.30$, giving $\rho=1.5$.
+With clipping parameter $0.2$, which term determines the derivative?
+\begin{center}
+\begin{tabular}{rrrrr}
+\toprule
+$\tilde A$ & $\rho\tilde A$ & clipped product & minimum & slope in $\rho$\\
+\midrule
+$+1$ & $1.5$ & $1.2$ & $1.2$ & $0$\\
+$-1$ & $-1.5$ & $-1.2$ & $-1.5$ & $-1$\\
+\bottomrule
+\end{tabular}
+\end{center}
+Both ratios are outside $[0.8,1.2]$. Only the first sample is on a flat
+branch. The reported \texttt{clip\_fraction} counts both.
+
+\medskip
+Other samples, critic gradients through shared layers and the entropy
+bonus can all move this probability further. PPO checks the mean
+$D_{\rm KL}(\pi_{\rm old}\Vert\pi_{\bm{\theta}})$ after each pass.
+Stopping skips future passes and keeps the steps already taken.
+\end{frame}
+
+\begin{frame}{The complete loss, and three brakes on the update}
+\small
+The optimizer minimizes
+\[
+  \mathcal{L}(\bm{\theta},\bm{w})=-L^{\rm clip}
+  +c_V\,L_V-c_H\,\frac1B\sum_i\mathcal{H}\bigl[\pit(\cdot\mid s_i)\bigr],
+  \qquad \mathcal{H}[\pi]=-\sum_a\pi(a)\log\pi(a).
+\]
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Term & Setting & Purpose\\
+\midrule
+$-L^{\rm clip}$ & & improve the actor\\
+$c_V\,L_V$ & $c_V=0.5$ & fit the critic to the returns\\
+$-c_H\,\mathcal{H}$ & $c_H=0.01$ & keep some randomness: do not stop exploring too early\\
+\bottomrule
+\end{tabular}
+\end{center}
+The entropy is $\log3\approx1.10$ when the three forces are equally likely
+and $0$ when one of them is certain.
+
+\medskip
+\textbf{Three brakes}, which act on different things:
+\begin{itemize}
+  \item the clipped objective removes further gain in one direction
+        for each sample,
+  \item the norm of the gradient is clipped at $0.5$,
+  \item after each pass over the batch the Kullback--Leibler divergence
+        between the old and the present policy is measured on the stored
+        states; the remaining passes are skipped if it exceeds $0.02$.
+\end{itemize}
+None of them guarantees an improvement. The test on fresh episodes decides.
+\end{frame}
+
+\begin{frame}{One training iteration: collect, then update}
+\small
+\begin{columns}[T]
+\column{.48\textwidth}
+\begin{block}{1. Collect (no gradients)}
+\begin{itemize}
+  \item 32 episodes from random starts, forces sampled from the present
+        policy
+  \item store state, action, $\log\pi_\old$, the critic's prediction and the
+        reward
+  \item compute the returns backwards, form the advantages and standardize
+        them
+\end{itemize}
+$32\times80=2560$ transitions
+\end{block}
+\column{.48\textwidth}
+\begin{block}{2. Update (the batch is fixed)}
+\begin{itemize}
+  \item shuffle, split into 10 minibatches of 256
+  \item for each: recompute $\log\pit$ and $\vhat$ for the \emph{stored}
+        states and actions, form the loss, one Adam step
+  \item up to 4 passes: at most 40 steps
+\end{itemize}
+then discard the batch
+\end{block}
+\end{columns}
+\medskip
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+Stored once, fixed during the update & Recomputed at every step\\
+\midrule
+states, actions, rewards & probabilities of the stored actions, ratio $\rho$\\
+old log probabilities, old critic values & the critic's predictions\\
+returns and advantages & loss and gradients\\
+\bottomrule
+\end{tabular}
+\end{center}
+We run 120 such iterations, $307\,200$ transitions, with the Adam
+optimizer and a learning rate of $3\times10^{-4}$.
+\end{frame}
+
+\begin{frame}[fragile]{The update in code}
+\footnotesize
+\begin{lstlisting}
+for epoch in range(config.epochs):                       # up to 4 passes
+    for idx in torch.randperm(n).split(config.minibatch):
+        dist, value = model(batch["obs"][idx])           # present network, stored states
+        ratio = (dist.log_prob(batch["act"][idx]) - batch["old_logp"][idx]).exp()
+        advantage = batch["adv"][idx]
+        clipped = ratio.clamp(1 - config.clip_eps, 1 + config.clip_eps)
+        actor_objective = torch.minimum(ratio * advantage, clipped * advantage).mean()
+        value_loss = (value - batch["target"][idx]).square().mean()
+        entropy = dist.entropy().mean()
+        loss = (-actor_objective + config.value_coef * value_loss
+                - config.entropy_coef * entropy)
+        optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        nn.utils.clip_grad_norm_(model.parameters(), config.max_grad_norm)
+        optimizer.step()
+    with torch.no_grad():                    # how far has the policy moved?
+        dist, value = model(batch["obs"])
+        old = Categorical(logits=batch["old_logits"])
+        kl = torch.distributions.kl_divergence(old, dist).mean().item()
+    if kl > config.target_kl:                # stop the remaining epochs
+        break
+\end{lstlisting}
+\small
+The stored action is evaluated again under the present network. No new
+action is drawn: a new action would pair an old outcome with a decision
+which did not produce it.
+\end{frame}
+
+\begin{insight}[what is allowed to change during an update?]
+\question{During the passes over one batch the network changes, and with it
+the critic. Two tempting ``improvements'': (a) recompute the advantages
+$G_t-\vhat(S_t;\bm{w})$ at every step with the present, better critic;
+(b) let the gradient also flow through the critic's value inside the
+advantage, so that actor and critic are trained ``together''. What is wrong
+with each?}
+\answer{(a) Recomputing advantages changes the surrogate during optimization.
+The critic has also seen the same returns, so its fitted values may
+depend on the sampled actions. We freeze the predictions from collection.
+
+(b) In the simple actor loss $-(G-\vhat)\log\pit$, differentiating
+through $\vhat$ adds $(\log\pit)\nabla\vhat$ to the gradient.
+The policy gradient theorem does not supply this term. We detach the
+weight in the actor loss. The value loss trains the critic, and both
+losses can change the shared hidden layers.}
+\end{insight}
+
+%% =====================================================================
+\section{Results for the oscillator}
+
+\begin{frame}{Three methods with the same experience budget}
+\small
+\begin{columns}[c]
+\column{.56\textwidth}
+\includegraphics[width=\textwidth]{week3_methods.pdf}
+\column{.42\textwidth}
+Mean cost on 128 validation starts during training; three random seeds per
+method (thin lines) and their mean.
+\begin{description}
+  \item[REINFORCE] weights $G_t$, one step per batch
+  \item[With baseline] weights $\tilde A_t$, one step per batch
+  \item[PPO] weights $\tilde A_t$, up to 40 steps per batch
+\end{description}
+\end{columns}
+\medskip
+\begin{itemize}
+  \item All three learn from the same experience budget, without the model.
+        The two one-step methods got a ten times larger learning rate
+        ($3\times10^{-3}$); with $3\times10^{-4}$ seed 7 reached $-3.4$ and
+        $-4.1$ in 120 steps.
+  \item After 120 batches, sampled actions on the test starts: REINFORCE
+        $-1.04$, with baseline $-0.89$, PPO $-0.56$.
+  \item With the baseline the curve keeps falling where REINFORCE flattens.
+        Played greedily that network already reaches $-0.53$: it has
+        learned a useful greedy policy while still exploring.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Inside a training run}
+\centering
+\includegraphics[width=\textwidth]{week3_diagnostics.pdf}
+
+\raggedright\small
+One PPO run (seed 7), here continued to 600 batches.
+\begin{itemize}
+  \item \textbf{Entropy:} from nearly $\log 3$ (near-uniform actions) the
+        policy becomes more and more decided; after 120 batches the mean
+        entropy is $0.32$, after 600 batches $0.06$. Some exploration remains.
+  \item \textbf{KL divergence:} stays far below the threshold $0.02$; every
+        batch in this run used four passes.
+  \item \textbf{Clipping:} about 1\% of the ratios end outside
+        $[0.8,1.2]$ on average, at most 7\%. Clipping removes an incentive;
+        it is not a wall.
+  \item \textbf{Critic:} the mean squared error falls by more than four
+        orders of magnitude, because the returns become smaller and the
+        predictions better.
+\end{itemize}
+Record these quantities in every run. When training fails, they show where.
+\end{frame}
+
+\begin{frame}{The held-out test: where does the network end on the ladder?}
+\small
+Mean return on the 256 test starts, which were never used during training.
+For the networks: mean over three seeds, with the standard deviation of the
+three seed means in parentheses.
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+Policy & Mean return & Mean final radius $\sqrt{x_H^2+v_H^2}$\\
+\midrule
+no force & $-2.760$ & $0.531$\\
+feedback, force closest to $-2x-2v$ & $-0.689$ & $0.173$\\
+PPO, 120 batches, sampled & $-0.557\;(0.007)$ & $0.097$\\
+PPO, 120 batches, greedy & $-0.545\;(0.013)$ & $0.102$\\
+\textbf{PPO, 600 batches, sampled} & $-0.492\;(0.001)$ & $0.043$\\
+PPO, 600 batches, greedy & $-0.490\;(0.001)$ & $0.045$\\
+grid policy with three forces (week 2) & $-0.478$ & $0.015$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item After 120 batches the network beats the feedback rule, with a cost
+        17\% above the grid cost. After 600 batches it is 3\% above.
+  \item The standard deviation across three runs is $0.001$ after 600 batches.
+  \item The table reports the archived Chapter 20 run (PyTorch 2.15).
+        For seed 7 at 120 batches, sampled PPO earned $-0.561$ there and
+        $-0.559$ in a rerun with PyTorch 2.7. Record versions and seeds.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{What changed between 120 and 600 batches?}
+\small
+\begin{columns}[c]
+\column{.56\textwidth}
+\includegraphics[width=\textwidth]{week3_learning.pdf}
+\column{.42\textwidth}
+Validation cost of three PPO runs, continued from 120 to 600 batches. The
+horizontal lines are the references of weeks 1 and 2 on the same 128
+validation starts.
+
+\medskip
+The curve at 120 batches is still falling. Nothing was wrong with the
+method; the budget was too small.
+\end{columns}
+\medskip
+\begin{itemize}
+  \item On the test starts, week 2 placed the best mean return between
+        about $-0.4781$ and $-0.4613$. A flat curve alone cannot establish
+        optimality.
+  \item The price: 600 batches are $19\,200$ episodes, $1.5$ million
+        transitions, about a minute on a laptop. Dynamic programming needed
+        a few seconds, but it needed the model, and its table grows
+        exponentially with the number of state variables.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{One episode: two networks and the grid controller}
+\centering
+\includegraphics[width=\textwidth]{week3_trajectory.pdf}
+
+\raggedright\small
+From $(x_0,v_0)=(1.2,0.6)$, the episode of weeks 1 and 2.
+\begin{itemize}
+  \item After 120 batches the network brakes correctly but keeps kicking the
+        mass near the origin: its policy is still partly random there, and
+        each unnecessary push costs force and has to be corrected.
+        $G_0=-1.23$.
+  \item After 600 batches the force sequence is almost that of the grid
+        controller: push left, push right, then silence. $G_0=-1.14$,
+        against $-1.13$ for dynamic programming.
+\end{itemize}
+Look at trajectories, not only at returns. A return says how good a policy
+is. A trajectory says what it does.
+\end{frame}
+
+\begin{frame}{What the networks would do in every state}
+\centering
+\includegraphics[width=\textwidth]{week3_policy_maps.pdf}
+
+\raggedright\small
+The most likely force at $t=0$ over the $(x,v)$ plane. The dashed box is the
+region where episodes start.
+\begin{itemize}
+  \item The network has found the structure of the grid policy: a
+        switching curve with a band of zero force. Inside the box it chooses
+        the grid force in 95\% of the states.
+  \item Outside the box the network's curve stays straight where the grid
+        one bends. The network was never there with 80 decisions left. A
+        network is reliable where its training data are.
+  \item \textbf{Right:} the policy is nearly deterministic except close to
+        the switching curve, where the choice matters least.
+\end{itemize}
+\end{frame}
+
+\begin{insight}[was it worth it?]
+\question{For the oscillator the network needed $19\,200$ episodes to come
+within 3\% of the grid cost. The regulator gives a bound. Is PPO then the wrong tool?
+For which changes of the problem would your answer be different?}
+\answer{For this problem, yes: when the model is known, the state has two
+components and the dynamics are linear, use control theory. That is why we
+chose the problem: we can check everything.
+
+The answer changes when
+\begin{itemize}
+  \item the model is not available (an experiment, or a simulation we can
+        only run);
+  \item the state has many components: a table with $321$ points per
+        variable is impossible for ten variables, a network with ten inputs
+        is not;
+  \item the dynamics are nonlinear or noisy, or the state is only partly
+        observed, so that the exact shortcuts disappear.
+\end{itemize}
+Compare several seeds on fixed validation and test sets, including simple baselines and small problems with known solutions.}
+\end{insight}
+
+\begin{frame}{Reading the results responsibly}
+\small
+\begin{itemize}
+  \item \textbf{Three sets of starting points.} Training draws new starts for
+        every batch. The learning curves use 128 fixed validation starts.
+        The table uses 256 other starts, once, after training.
+  \item \textbf{All seeds are reported.} Three seeds per setting, evaluated
+        after the last scheduled batch. We do not pick the best seed or the
+        best moment.
+  \item \textbf{What $\pm$ means.} The numbers in parentheses are standard
+        deviations of three seed means. They say how much training runs
+        differ, not how much episodes differ.
+  \item \textbf{Sampled and greedy are different policies.} They are
+        reported separately.
+  \item \textbf{Same task, different training costs.} The three-force
+        controllers share dynamics, rewards and test starts. PPO may take
+        40 optimizer steps per batch. The other methods take one.
+  \item \textbf{What the example does not show.} The observations are exact
+        and the dynamics deterministic. Unknown parameters, noisy sensors
+        and delays need new tests.
+\end{itemize}
+\takeaway{The example shows how PPO works and how to check it. It does not
+show that learning beats classical control for this problem. It does not.}
+\end{frame}
+
+%% =====================================================================
+\section{A first look at agents}
+
+\begin{frame}{The same loop, with tools in place of forces}
+\small
+\begin{center}
+\begin{tabular}{@{}p{.17\textwidth}p{.30\textwidth}p{.42\textwidth}@{}}
+\toprule
+ & Oscillator & A scientific agent which uses tools\\
+\midrule
+Observation & position, velocity, time & measurements, files, results of
+  tools\\
+Action & choose a force & run a simulation, fit a model, ask for data\\
+Policy & a small network & rules, a learned router, or a language model\\
+Memory & not needed: the state is enough & a record of earlier tests and
+  open questions\\
+Evaluation & accumulated control cost & a verified result, its accuracy,
+  the resources used\\
+End & after 80 decisions & objective met, budget exhausted, or a human is
+  asked\\
+\bottomrule
+\end{tabular}
+\end{center}
+An \textbf{agent} chooses actions, observes their consequences and pursues
+an objective over several steps. This is the loop of week 1.
+
+\medskip
+The table is a correspondence between decision problems. It does not say
+that such agents are trained with reinforcement learning. Most are not.
+\end{frame}
+
+\begin{frame}{Acting with feedback and learning weights are two different loops}
+\small
+\begin{columns}[T]
+\column{.48\textwidth}
+\begin{block}{Execution}
+observe $\to$ choose an action $\to$ execute $\to$ look at the result
+$\to\cdots$
+
+\medskip
+The observations and the memory change. The weights of the network can
+stay fixed all the time.
+
+\medskip
+\emph{The trained oscillator network during the test. A language model
+which calls tools.}
+\end{block}
+\column{.48\textwidth}
+\begin{block}{Training}
+collect trajectories $\to$ evaluate the outcomes $\to$ compute a loss
+$\to$ change the weights $\to\cdots$
+
+\medskip
+PPO is one way to do this, when tasks can be repeated, action probabilities
+are recorded, and outcomes can be measured.
+
+\medskip
+\emph{What we did today for 600 batches.}
+\end{block}
+\end{columns}
+\medskip
+\begin{itemize}
+  \item A language-model agent may be prompted, trained by imitation,
+        trained further with reinforcement learning, or combined with fixed
+        workflows. That it uses tools says nothing about how it was trained.
+  \item Reinforcement learning could train a small policy which chooses among
+        a few tools, given a reliable reward. A reward for an agent must
+        measure a \emph{verified} outcome minus the resources used, never
+        the agent's own claim of success (week 1: the reward which can be
+        exploited).
+\end{itemize}
+We return to agents in weeks 11 to 15.
+\end{frame}
+
+%% =====================================================================
+\section{Summary}
+
+\begin{frame}{Summary of week 3}
+\small
+\begin{itemize}
+  \item A network with three logits is a stochastic policy; a second output
+        estimates the value. The table of week 2 is gone.
+  \item \textbf{Policy gradient:}
+        $\nabla_{\bm{\theta}}J=\E\bigl[\sum_t\gamma^tG_t\,\nabla_{\bm{\theta}}\log\pit(A_t\mid S_t)\bigr]$.
+        The model drops out; we differentiate the log probability of the
+        action which was taken, never the draw or the environment.
+  \item \textbf{Baseline:} subtracting the critic's prediction leaves the
+        expected score update unchanged and can reduce its variance. The critic is
+        fitted to the returns by regression.
+  \item \textbf{PPO:} reuse a batch with fixed weights and a clipped objective.
+        Monitor ratios and KL divergence after each pass.
+  \item \textbf{The oscillator:} after 120 batches $-0.557$, after 600
+        batches $-0.492$, against the grid return $-0.478$. The network finds
+        the switching curve where it has data.
+  \item \textbf{Method:} validation and test sets, several seeds, baselines,
+        and the grid comparison helped us spot an unfinished training run.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Computer lab Friday February 5, and next week}
+\small
+\textbf{In the lab} (\texttt{week3.ipynb}):
+\begin{itemize}
+  \item Exercise 1: derive $\partial\log\pi(a\mid s)/\partial z_j$ for the
+        softmax policy, and show that a state-dependent baseline does not
+        change the expected gradient.
+  \item Exercise 2: in the PPO loss, which tensors need gradients and which
+        must not have them? Check your answer in \texttt{ppo.py}.
+  \item Exercise 3: change the clipping range, the number of passes over a
+        batch and the entropy coefficient, one at a time. Which settings
+        learn fastest, and which become unstable?
+  \item Exercise 4: hide the velocity from the network, or remove the time
+        input. How far up the ladder does it get, and why?
+  \item Exercise 5: change the damping of the oscillator after training.
+        How robust are the network, the feedback rule and the grid
+        policy of week 2?
+\end{itemize}
+\textbf{Reading:} the introduction to the course (slides on the controlled
+oscillator); Sutton and Barto, chapter 13; Schulman et al., \emph{Proximal
+Policy Optimization Algorithms}, arXiv:1707.06347.
+
+\medskip
+\textbf{Next week:} today's targets were complete returns $G_t$. Temporal-difference
+learning replaces them by one reward plus an estimate of what follows:
+SARSA and Q-learning with tables, and what the same idea does to the network
+of today.
+\end{frame}
+
+\end{document}

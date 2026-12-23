@@ -168,6 +168,7 @@ def figure_oscillator_compare(grid, V, save=None):
                      "Dynamic programming": -0.06}[name], color=c, where="post", lw=1)
         axes[2].plot(time[1:], np.cumsum(ep["r"][:, 0]), color=c)
         print(f"  from (1.2, 0.6): {name:20s} G_0 = {ep['r'].sum():.3f}")
+    axes[0].set_ylim(bottom=-1.98)  # space below the trajectories for the legend
     axes[0].legend(frameon=False, fontsize=7)
     for ax, label in zip(axes, ("position $x$", "force $f$", "accumulated reward")):
         ax.set_title(label, fontsize=9)
@@ -176,13 +177,13 @@ def figure_oscillator_compare(grid, V, save=None):
     ladder = [("uniform random", evaluate(POLICIES["Uniform random"], bank)["mean_return"], GREY),
               ("no force", evaluate(zero_policy, bank)["mean_return"], YELLOW),
               ("feedback $-2x-2v$", evaluate(feedback_policy, bank)["mean_return"], GREY),
-              ("PPO network (week 3)", -0.563, GREEN),
+              ("PPO network (week 3)", -0.557, GREEN),  # archived 120-batch mean
               ("quantized LQR", evaluate(quantized_lqr_policy(gains), bank)["mean_return"], GREY),
               ("dynamic programming", evaluate(optimal, bank)["mean_return"], BLUE),
               ("LQR, any real force", -np.einsum("ni,ij,nj->n", bank, P0, bank).mean(), RED)]
     for k, (name, value, c) in enumerate(ladder):
         axes[3].barh(k, -value, color=c)
-        axes[3].text(-value * 1.08, k, f"{value:.3f}", va="center", fontsize=7)
+        axes[3].text(-value * 1.08, k, f"{-value:.3f}", va="center", fontsize=7)
         print(f"  ladder: {name:24s} {value:.4f}")
     axes[3].set_yticks(range(len(ladder)))
     axes[3].set_yticklabels([name for name, _, _ in ladder], fontsize=7.5)

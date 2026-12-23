@@ -1,11 +1,8 @@
-"""An ensemble of Q-networks as an approximate posterior (week 8).
+"""An ensemble of Q-networks and its empirical spread (week 8).
 
-Exact Bayesian inference over the weights of a network is out of reach.  A
-practical substitute is an ensemble: K networks with different random
-initial weights, each trained on its own minibatches from a shared replay
-buffer.  Where the data determine the answer the members agree, elsewhere
-they need not, and their disagreement is used as a measure of epistemic
-uncertainty.
+K networks use different initial weights and minibatches drawn from shared
+replay. Their disagreement is a candidate signal of epistemic uncertainty.
+Shared model and training errors can be invisible to this diagnostic.
 
 Here: K = 5 copies of the Q-network of week 5 (dqn.py) for the oscillator,
 evaluated together as one module whose weights carry a leading dimension K.
@@ -17,11 +14,10 @@ Two ways to explore with it, in place of epsilon-greedy:
     ucb      the action with the largest mean + beta * standard deviation
              over the members (optimism)
 
-Since the optimal values of the oscillator are known exactly (week 2), we
-can ask what no application can ask: is the disagreement of the ensemble as
-large as its error?
+We compare the mean of the members' maxima with a grid approximation of
+the optimal value. The greedy rollout instead maximizes the mean Q-value.
 
-Run:  python ensemble_dqn.py     (prints the numbers quoted on the slides)
+Run:  python ensemble_dqn.py     (member sampling with seed 7 for 120 batches)
 """
 import math
 
@@ -35,11 +31,13 @@ from dqn import Config, ReplayBuffer, observe, FORCES32, VALIDATION_BANK_SEED
 
 
 class EnsembleQ(nn.Module):
-    """K independent Q-networks (3 inputs, two hidden tanh layers, 3
+    """K separately parameterized Q-networks (3 inputs, two hidden tanh layers, 3
     outputs).  forward returns the action values of all members: [K, B, 3]."""
 
     def __init__(self, members=5, hidden=32):
         super().__init__()
+        if members < 2:
+            raise ValueError("sample standard deviations need at least two members")
         self.members = members
         sizes = ((3, hidden), (hidden, hidden), (hidden, 3))
         self.weights = nn.ParameterList()
@@ -100,6 +98,16 @@ def train(seed=7, explore="sample", members=5, beta=1.0, config=None, verbose=Tr
     """Train an ensemble.  Returns the model and one row per batch of 32
     episodes."""
     config = config or Config()
+    if explore not in ("sample", "ucb"):
+        raise ValueError("explore must be sample or ucb")
+    if not 0 <= beta < np.inf:
+        raise ValueError("beta must be finite and nonnegative")
+    if min(config.n_episodes, config.batches, config.minibatch, config.refresh) <= 0:
+        raise ValueError("episode, batch, minibatch and refresh counts must be positive")
+    if config.minibatch > min(config.capacity, config.n_episodes * HORIZON * config.batches):
+        raise ValueError("not enough transitions for the first update")
+    if config.double:
+        raise ValueError("this ensemble uses ordinary DQN targets only")
     torch.set_num_threads(1)
     torch.manual_seed(seed)
     generator = torch.Generator().manual_seed(seed)
@@ -148,7 +156,7 @@ def train(seed=7, explore="sample", members=5, beta=1.0, config=None, verbose=Tr
 
 
 def calibration(model, x, v, grid=None, exact=None):
-    """Compare the ensemble with the exact optimal values at t = 0 in the
+    """Compare the ensemble with the interpolated DP reference at t = 0 in the
     states (x, v): the error of the mean, the spread of the members, and how
     often the error is smaller than two spreads."""
     grid = grid or Grid()
@@ -156,9 +164,12 @@ def calibration(model, x, v, grid=None, exact=None):
     truth = grid.interpolate(exact[0], np.asarray(x, float), np.asarray(v, float))
     mean, std, _ = values(model, x, v, 0)
     error = mean - truth
+    # A zero spread or a single observation makes correlation undefined.
+    corr = (float(np.corrcoef(np.abs(error), std)[0, 1])
+            if np.ptp(np.abs(error)) > 0 and np.ptp(std) > 0 else np.nan)
     return dict(rms_error=float(np.sqrt(np.mean(error**2))), bias=float(error.mean()),
                 spread=float(std.mean()), coverage=float(np.mean(np.abs(error) < 2 * std)),
-                correlation=float(np.corrcoef(np.abs(error), std)[0, 1]),
+                correlation=corr,
                 error=error, std=std)
 
 

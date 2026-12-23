@@ -31,9 +31,13 @@ from bandits import run_bandit
 def sense(belief, accuracy):
     """Probability that the sensor says "right", and the two beliefs after
     the reading (Bayes' rule)."""
+    if not (0 <= belief <= 1 and 0 <= accuracy <= 1):
+        raise ValueError("belief and accuracy must be probabilities")
     p_right = accuracy * belief + (1 - accuracy) * (1 - belief)
-    after_right = accuracy * belief / p_right
-    after_left = (1 - accuracy) * belief / (1 - p_right)
+    p_left = (1 - accuracy) * belief + accuracy * (1 - belief)
+    # The posterior on a zero-probability branch is immaterial to the value.
+    after_right = accuracy * belief / p_right if p_right else belief
+    after_left = (1 - accuracy) * belief / p_left if p_left else belief
     return p_right, after_right, after_left
 
 
@@ -41,18 +45,27 @@ def sense(belief, accuracy):
 def solve_belief(belief, readings, accuracy=0.76, cost=0.08):
     """Value and best action for a belief with `readings` sensor readings
     still allowed: the Bellman equation on the belief."""
+    if not (0 <= belief <= 1 and 0 <= accuracy <= 1):
+        raise ValueError("belief and accuracy must be probabilities")
+    if not isinstance(readings, (int, np.integer)) or readings < 0 or not 0 <= cost < np.inf:
+        raise ValueError("require a nonnegative integer budget and a finite nonnegative cost")
     options = {"left": 1 - 2 * belief, "right": 2 * belief - 1}
     if readings > 0:
         p_right, b_right, b_left = sense(belief, accuracy)
         options["sense"] = (-cost
                             + p_right * solve_belief(b_right, readings - 1, accuracy, cost)[0]
                             + (1 - p_right) * solve_belief(b_left, readings - 1, accuracy, cost)[0])
-    action = max(options, key=options.get)
+    # Commit on a numerical tie, including when the losses are asymmetric.
+    action = max(("left", "right"), key=options.get)
+    if readings > 0 and options["sense"] > options[action] + 1e-14:
+        action = "sense"
     return options[action], action
 
 
 def sensing_region(readings, accuracy=0.76, cost=0.08, n=2001):
-    """The interval of beliefs in which reading the sensor is optimal."""
+    """First and last grid points where sensing is strictly preferred."""
+    if n < 2:
+        raise ValueError("the grid needs at least two points")
     beliefs = np.linspace(0, 1, n)
     senses = np.array([solve_belief(float(b), readings, accuracy, cost)[1] == "sense"
                        for b in beliefs])
@@ -67,6 +80,8 @@ def bayes_optimal(horizon, keep=True):
     Q[n1, n2][a, s1, s2] the same if arm a is pulled first.  With
     keep=False only the levels which are still needed are kept in memory
     (for long horizons), and Q is empty."""
+    if not isinstance(horizon, (int, np.integer)) or horizon < 0:
+        raise ValueError("horizon must be a nonnegative integer")
     V, Q = {}, {}
     for n in range(horizon, -1, -1):
         for n1 in range(n + 1):
@@ -91,6 +106,8 @@ def bayes_optimal(horizon, keep=True):
 def greedy_value(horizon):
     """Expected successes of the greedy rule (largest posterior mean, ties
     by a fair coin), by the same recursion without the maximum."""
+    if not isinstance(horizon, (int, np.integer)) or horizon < 0:
+        raise ValueError("horizon must be a nonnegative integer")
     V = {}
     for n in range(horizon, -1, -1):
         for n1 in range(n + 1):
@@ -112,6 +129,8 @@ def greedy_value(horizon):
 def simulated_regret(method, horizon, runs=20000, seed=0):
     """Bayesian regret of a rule of week 7: its regret averaged over bandits
     drawn from the prior, with the standard error."""
+    if runs < 2:
+        raise ValueError("at least two runs are needed to estimate a standard error")
     probs = np.random.default_rng(seed + 77).random((runs, 2))
     regret = run_bandit(method, probs=probs, horizon=horizon, runs=runs, seed=seed)[0][:, -1]
     return float(regret.mean()), float(regret.std(ddof=1) / np.sqrt(runs))
@@ -125,31 +144,32 @@ def preference(Q, s1, f1, s2=0, f2=0):
 
 def indifference(Q, horizon, pulls=(2, 10, 30)):
     """Arm 1 is unknown (no pulls), arm 2 has been pulled n times.  The
-    largest posterior mean of arm 2 at which the optimal rule still pulls the
-    unknown arm, {n: mean}."""
+    largest posterior mean of arm 2 at which the optimal rule strictly prefers
+    the untried arm, or None if no such outcome exists."""
     out = {}
     for n in pulls:
         if n < horizon:
             q = Q[0, n]
-            out[n] = max((s + 1) / (n + 2) for s in range(n + 1) if q[0, 0, s] > q[1, 0, s])
+            out[n] = max(((s + 1) / (n + 2) for s in range(n + 1)
+                          if q[0, 0, s] > q[1, 0, s]), default=None)
     return out
 
 
 if __name__ == "__main__":
-    print("Sensing before committing (sensor right with probability 0.76, cost 0.08):")
+    print("Sensing before committing (sensor correct with probability 0.76, cost 0.08):")
     for readings in (0, 1, 2, 3):
         value, action = solve_belief(0.5, readings)
         region = sensing_region(readings)
-        region = "none" if region is None else f"[{region[0]:.3f}, {region[1]:.3f}]"
-        print(f"  {readings} readings allowed: value at b = 0.5 is {value:.3f} ({action});"
-              f" sensing region {region}")
+        region = "none" if region is None else f"[{region[0]:.4f}, {region[1]:.4f}]"
+        print(f"  Reading budget {readings}: value at b = 0.5 is {value:.3f} ({action});"
+              f" sensing grid points {region}")
     for b in (0.5, 0.7, 0.9):
-        print(f"  value of information at b = {b}: "
+        print(f"  net gain from allowing three readings at b = {b}: "
               f"{solve_belief(b, 3)[0] - solve_belief(b, 0)[0]:.3f}")
     for cost in (0.02, 0.2, 0.3):
         solve_belief.cache_clear()
         low, high = sensing_region(3, cost=cost)
-        print(f"  cost {cost}: sensing region with 3 readings [{low:.3f}, {high:.3f}]")
+        print(f"  cost {cost}: sensing grid points with 3 readings [{low:.4f}, {high:.4f}]")
     solve_belief.cache_clear()
     print("The Bayes-adaptive bandit, two arms, uniform priors.  Bayesian regret")
     print("(expected successes of knowing the best arm, 2T/3, minus those of the rule):")
@@ -163,8 +183,8 @@ if __name__ == "__main__":
             line += f", {method} {mean:.2f} ({error:.2f})"
         print(line)
         if Q:
-            print("    unknown arm against an arm with n pulls: largest posterior mean of the")
-            print("    known arm at which the optimal rule still pulls the unknown one: "
+            print("    untried arm against an arm with n pulls: largest posterior mean of the")
+            print("    tested arm at which the optimal rule still pulls the untried one: "
                   + ", ".join(f"n = {n}: {m:.3f}" for n, m in indifference(Q, T).items()))
     V, Q = bayes_optimal(100)
     print("  T = 100, first pull done on arm 1: Q(arm 1) - Q(arm 2) after a success"

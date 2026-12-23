@@ -1,0 +1,847 @@
+%% FYS4425/9425, spring 2027.  Week 8, Wednesday March 10, 2027.
+%% Bayesian statistics and reinforcement learning II: belief states and the
+%% Bayes-adaptive MDP, the value of information, exact Bayes-adaptive
+%% planning for a small bandit, posterior mean / posterior sampling /
+%% optimism with an uncertain action, ensemble disagreement and its
+%% calibration, and applications.
+
+%% Sources (all in doc/BookML/FYS4425 of the MachineLearning repository):
+%%   LectureSlides/Lecture 7 - Bayesian 2.pdf
+%%   Notebooks/week7.ipynb  (Bayesian reinforcement learning II, first
+%%                           version of the course)
+%%   WeeklySlides/week5 and week7 (DQN for the oscillator, bandits)
+%% The figures week8_*.pdf are written by make_week8_figures.py; the same
+%% code is in week8.ipynb. The notebook runs one ensemble seed by default.
+%% The slides report the archived three-seed comparison from Chapter 22.
+
+%% Build:  pdflatex week8.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs,array}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\graphicspath{{./}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+\newcommand{\takeaway}[1]{\begin{block}{}#1\end{block}}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\cS}{\mathcal{S}}
+\newcommand{\cA}{\mathcal{A}}
+\newcommand{\vhat}{\hat v}
+\newcommand{\qhat}{\hat q}
+\definecolor{boxblue}{RGB}{225,236,246}
+\definecolor{dblue}{RGB}{0,68,136}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 8: Bayesian Statistics and Reinforcement Learning II}
+\subtitle{Belief states, the value of information, approximations to
+  Bayesian planning, and uncertainty for networks\\[3pt]
+  \small FYS4425/9425 Reinforcement Learning and AI Agents for the Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Wednesday March 10, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 8}
+\small
+\textbf{Lecture, Wednesday March 10 (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{The belief as a part of the state:} the Bayes-adaptive
+        viewpoint, and the value of information
+  \item \textbf{Bayesian planning done exactly:} a bandit small enough to
+        solve, and what the rules of last week lose against the optimum
+  \item \textbf{Why this is hard,} and the approximations: posterior mean,
+        posterior sampling, optimism
+  \item \textbf{Exploration or caution:} an uncertain action which may be
+        good or bad
+  \item \textbf{Uncertainty for networks:} an ensemble of Q-networks, and
+        whether its disagreement can be trusted
+  \item \textbf{Applications} in quantum engineering, molecular dynamics and
+        robotics
+\end{itemize}
+\medskip
+\textbf{Computer lab, Friday March 12:} the notebook of the week
+(\texttt{week8.ipynb}) and its exercises, and work on project 1.
+
+\medskip
+\textbf{Material of the week:} these slides, \texttt{week8.ipynb}, and the
+programs \texttt{belief.py}, \texttt{corridor.py}, \texttt{gp.py} (NumPy and
+SciPy) and \texttt{ensemble\_dqn.py} (PyTorch), with \texttt{bandits.py} of
+week 7 and
+\texttt{dqn.py}, \texttt{oscillator.py}, \texttt{dp\_oscillator.py} of
+week 5.
+\end{frame}
+
+\begin{frame}{What if a useful action tells us very little?}
+\small
+Last week we used three strategies for acting under uncertainty.
+\begin{itemize}
+  \item For bandits we compared Thompson sampling with confidence bounds.
+  \item For calibration we updated a posterior over a Rabi frequency.
+  \item For the frozen lake we sampled a transition model per episode.
+\end{itemize}
+In each case we chose actions from the current estimates. We did not
+calculate how a new observation would affect later choices.
+
+\medskip
+For example, a pulse that maximizes the inversion probability
+$\sin^2(\Omega t/2)$ can be a poor probe of the Rabi frequency $\Omega$.
+At $\Omega_0 t=\pi$, the two frequencies $\Omega_0\pm\delta$ give exactly
+the same inversion probability.
+
+\medskip
+Would a different pulse help us choose better pulses later? The answer
+depends on how many trials remain and what each trial costs.
+
+\takeaway{Today the posterior itself becomes part of the decision problem.}
+\end{frame}
+
+%% =====================================================================
+\section{The belief as a part of the state}
+
+\begin{frame}{The missing state variable is the belief}
+\small
+Suppose a fixed but unknown model $M$ governs the observed states and
+rewards. Two agents in the same physical state can make different
+predictions if they have seen different histories. Given a fixed start,
+we summarize the evidence by
+\[
+  p(M\mid D_t),\qquad D_t=\{(S_k,A_k,R_{k+1},S_{k+1})\}_{k=0}^{t-1}.
+\]
+The \textbf{belief state} (or information state) is the pair
+\[
+  B_t=\bigl(S_t,\;p(M\mid D_t)\bigr).
+\]
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{An action changes two things:}
+\begin{enumerate}
+  \item the physical state, $S_t\to S_{t+1}$;
+  \item the belief, $p(M\mid D_t)\to p(M\mid D_{t+1})$, by Bayes' rule.
+\end{enumerate}
+\end{column}
+\begin{column}{0.46\textwidth}
+\textbf{Last week's belief states:}
+\begin{itemize}
+  \item bandit: the counts $(s_a,f_a)$ of all arms;
+  \item calibration: the posterior of $\Omega$ on its grid;
+  \item frozen lake: the cell and all transition counts.
+\end{itemize}
+\end{column}
+\end{columns}
+\medskip
+\takeaway{In the Bayes-adaptive MDP, the prior and the likelihood specify
+the predictive law and the belief update. With a finite horizon we also
+keep track of the number of decisions left.}
+\end{frame}
+
+\begin{frame}{A Bellman equation for the physical state and the belief}
+\small
+Write $b$ for the current distribution over models. For an action $a$
+in state $s$, the next outcome $y=(r,s')$ has predictive law
+\[
+  P_b(y\mid s,a)=\int P_M(y\mid s,a)\,b(dM).
+\]
+After observing $y$, update to $b_y(dM)=P_M(y\mid s,a)b(dM)/P_b(y\mid s,a)$
+on outcomes of positive probability. With $h$ decisions left,
+\[
+  V_h(s,b)=\max_a\;\E_{y\sim P_b(\cdot\mid s,a)}
+    [r+\gamma V_{h-1}(s',b_y)],\qquad V_0=0.
+\]
+The same outcome determines the reward, the new state and the posterior.
+A policy that solves this recursion maximizes the expected discounted
+return averaged over the prior.
+\takeaway{Compare a free signal with no signal at the same physical state
+and with the same number of decisions left. The agent can always ignore
+it, so its expected value is nonnegative. A costly measurement requires
+a separate decision.}
+\end{frame}
+
+\begin{frame}{Example 1: sensing before committing}
+\small
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+A fixed hidden state $H$ is left or right. At belief
+$b=P(H=\text{right})$ we can
+\begin{itemize}
+  \item \textbf{commit} to a side: $+1$ if correct, $-1$ if wrong, so that
+        committing to the right is worth $2b-1$;
+  \item \textbf{read a sensor} for $c=0.08$. Each report is correct
+        with probability $q=0.76$, independently given $H$.
+\end{itemize}
+After a reading ``right'', Bayes' rule gives
+\[ b'=\frac{q\,b}{q\,b+(1-q)(1-b)}. \]
+Our state is $(b,k)$, where $k$ counts the remaining readings.
+At $k=0$ we must commit.
+\end{column}
+\begin{column}{0.5\textwidth}
+\centering
+\includegraphics[width=0.92\textwidth,trim=0 0 357 0,clip]{week8_sensing.pdf}
+
+\raggedright
+\begin{tabular}{lcc}
+\toprule
+$k$ & value at $b=0.5$ & sense for $b$ in\\
+\midrule
+0 & $0.000$ & --\\
+1 & $0.440$ & $(0.280,\,0.720)$\\
+2 & $0.440$ & $[0.1745,\,0.8255]$\\
+3 & $0.521$ & $[0.160,\,0.840]$\\
+\bottomrule
+\end{tabular}
+\end{column}
+\end{columns}
+\medskip
+The one-reading interval is exact. For $k=2,3$ we give the first and
+last grid points where sensing wins, using a spacing of $0.0005$.
+\end{frame}
+
+\begin{frame}{How much is one reading worth?}
+\small
+The two commitment values are $2b-1$ and $1-2b$, so $V_0(b)=|2b-1|$.
+Let $p_R=qb+(1-q)(1-b)$ and $p_L=1-p_R$. After a right or left report,
+\[
+ b_R=\frac{qb}{p_R},\qquad b_L=\frac{(1-q)b}{p_L},\qquad
+ p_R b_R + p_L b_L=b .
+\]
+For $k\ge1$ we compare committing now with paying for one more reading,
+\[
+ V_k(b)=\max\big\{V_0(b),-c+p_R V_{k-1}(b_R)+p_L V_{k-1}(b_L)\big\}.
+\]
+With one reading left and $1-q<b<q$, we would follow the report.
+This gives $2q-1-c=0.44$. Outside that interval the report cannot
+improve the commitment, and we save the cost by stopping.
+\takeaway{At $b=0.5$ the gross gain is $0.52$. After the cost, sensing
+beats committing when $|2b-1|<0.44$, or $0.28<b<0.72$. At equality
+our code commits.}
+\end{frame}
+
+\begin{insight}[why can a third reading help when a second adds nothing?]
+\question{At $b=0.5$ we obtain $V_1=V_2=0.440$ and $V_3=0.521$.
+What changes when three readings are available? Would we start sensing
+at $b=0.9$?}
+\answer{After a right report from $b=0.5$ we have $b_R=0.76$.
+A second report either confirms the first or returns us to $0.5$,
+where either commitment is equally good. Paying for this as a final
+reading would waste $0.08$.
+
+With two more readings available, two left reports can reverse the
+decision. We pay for the second reading and use the third only if
+the first two disagree. This gives $V_3(0.5)=0.520512$.
+
+At $b=0.9$, a left report could prompt further sensing. Even allowing
+that option, the first reading is worth
+$-0.08+0.708\,V_2(0.9661)+0.292\,V_2(0.7397)\simeq0.751$,
+below $0.8$ for committing immediately.}
+\takeaway{A measurement can be useful because it tells us whether to
+make another measurement.}
+\end{insight}
+
+%% =====================================================================
+\section{Bayesian planning, exactly}
+
+\begin{frame}[fragile]{Example 2: the Bayes-adaptive bandit}
+\small
+Two Bernoulli arms with independent uniform priors, and $T$ pulls. The
+belief state is four counts, $(s_1,f_1,s_2,f_2)$, and with
+$p_a=(s_a+1)/(s_a+f_a+2)$ the Bellman equation is
+\[
+  V(s_1,f_1,s_2,f_2)=\max_a\bigl[p_a\,(1+V(\ldots,s_a+1,\ldots))+
+  (1-p_a)\,V(\ldots,f_a+1,\ldots)\bigr],
+\]
+with $V=0$ when all pulls are used. From \texttt{belief.py}, backwards in the
+number of pulls $n=n_1+n_2$:
+\begin{lstlisting}
+p1, p2 = (s1 + 1) / (n1 + 2), (s2 + 1) / (n2 + 2)
+up1, up2 = V[n1 + 1, n2], V[n1, n2 + 1]
+q1 = p1 * (1 + up1[1:, :]) + (1 - p1) * up1[:-1, :]
+q2 = p2 * (1 + up2[:, 1:]) + (1 - p2) * up2[:, :-1]
+V[n1, n2] = np.maximum(q1, q2)
+\end{lstlisting}
+\begin{itemize}
+  \item \texttt{V[n1, n2]} is an array over the successes $(s_1,s_2)$. Pulling
+        arm 1 leads to \texttt{V[n1 + 1, n2]}, one row down after a success.
+  \item This recursion optimizes expected total reward under the prior.
+        Greedy instead chooses the arm with larger $p_a$ at each state.
+  \item The same recursion without the maximum evaluates the greedy rule
+        exactly. Thompson sampling and the UCB rules are simulated on
+        $20\,000$ bandits drawn from the prior.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{What the best possible rule achieves}
+\centering
+\includegraphics[width=0.98\textwidth]{week8_bayes.pdf}
+
+\raggedright\small
+(a) The Bayesian regret: the regret averaged over all bandits of the prior,
+against the number of pulls. (b) The optimal rule for $T=100$ in the belief
+states where one arm has not been pulled (posterior mean $0.5$) and the
+other has been pulled $n$ times: every dot is one such belief state.
+\end{frame}
+
+\begin{frame}{Learning has a price, also for the optimal rule}
+\small
+Bayesian regret, two arms, uniform priors:
+\begin{center}
+\begin{tabular}{lcccccc}
+\toprule
+pulls $T$ & 10 & 20 & 50 & 100 & 200 & 300\\
+\midrule
+Bayes-optimal (exact) & $0.645$ & $0.902$ & $1.337$ & $1.748$ & $2.239$ &
+  $2.566$\\
+Bayes-UCB & $0.661$ & $0.957$ & $1.502$ & $2.056$ & $2.783$ & $3.291$\\
+Thompson sampling & $0.975$ & $1.424$ & $2.156$ & $2.818$ & $3.589$ &
+  $4.087$\\
+greedy (exact) & $0.661$ & $0.968$ & $1.672$ & $2.691$ & $4.606$ & $6.472$\\
+UCB1 & $1.073$ & $1.819$ & $3.533$ & $5.601$ & $8.589$ & $10.845$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item \textbf{Regret is measured against an informed agent.}
+        For two independent uniform means, $P(\max_a \mu_a\le z)=z^2$
+        on $[0,1]$. Thus $\E[\max_a\mu_a]=\int_0^1(1-z^2)\,dz=2/3$.
+        Even the Bayes-optimal rule incurs regret $2T/3-V(0,0,0,0)$.
+  \item \textbf{Thompson sampling} incurred about $51$--$61\%$ more
+        regret than the optimum at the horizons shown.
+  \item \textbf{Greedy} came close at $T=10$, but the gap grew with $T$.
+        Additional pulls give the agent more chances to use new information.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Why try an arm with a lower posterior mean?}
+\small
+Suppose $T=100$. We have never pulled arm 1. Arm 2 has produced
+25 successes and 5 failures. The notebook evaluates both actions assuming
+optimal play for the remaining 69 decisions after this pull.
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+Next action & expected reward now & expected reward over 70 pulls\\
+\midrule
+Try arm 1 & $1/2=0.5$ & $57.28583$\\
+Repeat arm 2 & $26/32=0.8125$ & $57.27380$\\
+\bottomrule
+\end{tabular}
+\end{center}
+Trying arm 1 costs $0.3125$ in immediate expected reward. Its expected
+advantage on subsequent pulls is about $0.3245$, enough to justify the cost.
+With just one pull left at these same counts, we would choose arm 2.
+\takeaway{In panel (b), increasing $n$ changes both the number of
+remaining pulls and the precision of the estimate for arm 2. To isolate
+the horizon effect, hold the observations fixed.}
+\end{frame}
+
+\begin{insight}[why not always plan like this?]
+\question{Why did we use Thompson sampling for calibration and posterior
+sampling for the frozen lake when exact planning worked for the bandit?}
+
+\answer{With $K$ arms, $2K$ counts and one count of unused pulls
+sum to $T$. Including terminal states gives $\binom{T+2K}{2K}$ possible
+count vectors. For $K=2$ this is approximately $T^4/24$ at large $T$.
+\begin{center}
+\begin{tabular}{lccc}
+$T$ & 20 & 100 & 300\\
+belief states & $10\,626$ & $4\,598\,126$ & $348\,881\,876$
+\end{tabular}
+\end{center}
+The count grows as $T^{2K}$ for fixed $K$. On the frozen lake,
+we track transitions from each state and action. For calibration,
+we track a distribution over a grid of frequencies.
+
+A posterior that fits in memory can still generate many possible
+successor beliefs. Planning requires considering whole sequences of
+future observations.}
+\takeaway{An exactly solved small problem gives us a benchmark for
+practical rules whose performance is harder to assess at scale.}
+\end{insight}
+
+\begin{frame}{The approximation map}
+\small
+How can we use current uncertainty without planning over future beliefs?
+\begin{center}
+\begin{tabular}{p{0.2\textwidth}p{0.4\textwidth}p{0.3\textwidth}}
+\toprule
+Approximation & what it does & where we have used it\\
+\midrule
+posterior mean & collapses the posterior to one model and plans with it &
+  frozen lake (week 7)\\
+posterior sampling & draws one model, or one value function, and plans with
+  it & Thompson sampling, PSRL\\
+optimism & adds a bonus to what is uncertain, or plans with a favorable
+  model & UCB1, Bayes-UCB\\
+ensembles & use disagreement among several fitted models & today\\
+probabilistic models & predict a mean and an uncertainty & Gaussian
+  processes, the lab\\
+\bottomrule
+\end{tabular}
+\end{center}
+One optimistic model-based rule adds a reward bonus that shrinks with
+visits, for instance $b(s,a)\propto 1/\sqrt{1+N(s,a)}$.
+\[
+  V_{k+1}(s)=\max_a\Bigl[\hat r(s,a)+b(s,a)+\gamma\sum_{s'}\hat p(s'\mid s,a)
+  V_k(s')\Bigr].
+\]
+This choice gives even an unvisited state-action pair a finite bonus.
+\end{frame}
+
+%% =====================================================================
+\section{Exploration or caution}
+
+\begin{frame}{Example 3: an uncertain action which may be good or bad}
+\small
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+A corridor with the positions $0,\dots,7$ and the goal at 7 (reward $+1$).
+\begin{description}
+  \item[walk] one step forward, cost $0.04$. Known and safe. Walking only
+    gives $0.720$.
+  \item[jump] two steps forward with probability $p$ (cost $0.025$),
+    otherwise one step back (cost $0.18$). Positions stay in $[0,7]$.
+\end{description}
+Plan with $\gamma=0.98$. Report the undiscounted score (reward less costs).
+\end{column}
+\begin{column}{0.42\textwidth}
+The agent carries a posterior for $p$ from episode to episode, starting
+from $\mathrm{Beta}(2,2)$, and plans before every episode with one number
+in place of $p$:
+\begin{itemize}
+  \item the posterior \textbf{mean};
+  \item one \textbf{sample};
+  \item $\min(1,\text{mean}+1.8\,\text{std})$ (\textbf{optimism}).
+\end{itemize}
+\end{column}
+\end{columns}
+\centering
+\includegraphics[width=0.72\textwidth]{week8_corridor.pdf}
+
+\raggedright
+Two worlds: $p=0.85$, where jumping is good, and $p=0.45$, where it is bad.
+\end{frame}
+
+\begin{frame}{When does the first jump become worthwhile?}
+\small
+Walking from position $s<7$ earns the terminal reward on step $7-s$.
+Its discounted value and undiscounted score differ. For $\gamma=0.98$,
+\[
+  W_s=\gamma^{6-s}-0.04\sum_{j=0}^{6-s}\gamma^j,\qquad
+  W_0\simeq0.6221,\quad 1-7(0.04)=0.720 .
+\]
+Compare jumping once and then walking with walking all the way.
+Position 0 is the first to favor a jump as $p$ increases. A failure there
+leaves us at 0. Setting the two action values equal gives
+\[
+ p(-0.025+\gamma W_2)+(1-p)(-0.18+\gamma W_0)=W_0
+ \quad\Longrightarrow\quad p\simeq0.73746.
+\]
+At a spacing of $0.001$, the first grid point with a jump in any state
+is $0.738$. The code rounds the planning probability to this grid.
+\takeaway{After $J$ jumps with $F$ failures the posterior is
+$\mathrm{Beta}(2+J-F,2+F)$. Walking gives no evidence about $p$.
+Each episode uses the policy chosen at its start.}
+\end{frame}
+
+\begin{frame}{What do we learn from 200 runs of the corridor?}
+\small
+\begin{center}
+\begin{tabular}{llcccc}
+\toprule
+ & & \multicolumn{2}{c}{mean score in episodes} & failed jumps & runs
+  which\\
+world & planning with & 1--20 & 21--200 & in 200 episodes & never jumped\\
+\midrule
+$p=0.85$ & posterior mean & $0.720$ & $0.720$ & $0$ & $100\%$\\
+($p$ known: $0.779$) & posterior sample & $0.747$ & $0.776$ & $101.9$ &
+  $0\%$\\
+ & optimism & $0.772$ & $0.780$ & $116.6$ & $0\%$\\
+\midrule
+$p=0.45$ & posterior mean & $0.720$ & $0.720$ & $0$ & $100\%$\\
+($p$ known: $0.720$) & posterior sample & $0.642$ & $0.716$ & $14.1$ &
+  $0\%$\\
+ & optimism & $0.627$ & $0.720$ & $11.5$ & $0\%$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item \textbf{The posterior mean never jumps.} The prior mean $0.5$
+        lies below the threshold and stays there. At $p=0.85$ this costs
+        about $0.06$ per episode. The scores $0.779$ and $0.780$ are
+        simulation estimates, too close to establish an advantage.
+  \item \textbf{Both exploratory rules try jumping.} At $p=0.45$ the
+        price is 11 to 14 failures on average, up to 45 in one run.
+\end{itemize}
+\takeaway{If a failure could destroy a sample, a mean score alone
+may be inadequate. Specify any hard safety constraint before planning.}
+\end{frame}
+
+%% =====================================================================
+\section{Uncertainty for networks}
+
+\begin{frame}{From counts to networks}
+\small
+For Bernoulli observations and a Beta prior we could update the
+posterior by counting. A Q-network gives a point estimate
+$\qhat(s,a;\bm{w})$. How reliable is it at a rarely visited state?
+
+\medskip
+Given a weight prior and a likelihood for the data, we could write
+\[
+  p(\bm{w}\mid D_t),\qquad
+  p\bigl(q(s,a)\mid D_t\bigr)=\int\delta\bigl(q-\qhat(s,a;\bm{w})\bigr)\,
+  p(\bm{w}\mid D_t)\,d\bm{w},
+\]
+Evaluating this integral is often intractable. Alternatives include
+\begin{description}
+  \item[Ensembles.] Compare $K$ networks trained with different initial
+    weights and minibatches. Their disagreement is a proxy for uncertainty.
+  \item[Dropout, variational and Laplace approximations.] One network with
+    random or approximately distributed weights.
+  \item[Probabilistic models.] Networks or Gaussian processes which predict
+    a mean and a variance, for dynamics models and surrogate potentials.
+\end{description}
+Two rules for acting with an ensemble $\qhat_1,\dots,\qhat_K$:
+\begin{itemize}
+  \item \textbf{sample:} choose a member for the episode, in the spirit of
+        bootstrapped DQN (Osband et al., 2016). Its weights keep updating.
+  \item \textbf{optimism:} $A_t=\arg\max_a\bigl[\tfrac1K\sum_i\qhat_i(S_t,a)
+        +\beta\,\mathrm{Std}_i\,\qhat_i(S_t,a)\bigr]$.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{An ensemble of Q-networks for the oscillator}
+\small
+From \texttt{ensemble\_dqn.py}. Five copies of the network of week 5 are
+evaluated as one module: every weight has a leading dimension $K$.
+\begin{lstlisting}
+def forward(self, obs):
+    h = obs.expand(self.members, -1, -1) if obs.dim() == 2 else obs
+    for layer, (w, b) in enumerate(zip(self.weights, self.biases)):
+        h = h @ w + b
+        if layer < 2:
+            h = torch.tanh(h)
+    return h
+\end{lstlisting}
+\begin{lstlisting}
+member = torch.as_tensor(rng.integers(0, members, n))     # one hypothesis each
+...
+q = model(obs)                                    # [K, n, 3]
+if explore == "sample":
+    action = q[member, torch.arange(n)].argmax(dim=1).numpy()
+else:                                             # "ucb"
+    action = (q.mean(0) + beta * q.std(0)).argmax(dim=1).numpy()
+\end{lstlisting}
+\begin{itemize}
+  \item Each member has its own target network and its own minibatches from
+        a shared replay buffer. We use no $\varepsilon$-greedy actions.
+        For optimism we set $\beta=1$.
+  \item Use the interpolated dynamic programming values from week 2 as a
+        numerical reference. Does member disagreement track the error?
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Two ways to combine the networks}
+\small
+At a fixed start $s$ let $z_i=\max_a\qhat_i(s,a)$. For the error
+diagnostic we compute
+\[
+  \bar z=K^{-1}\sum_i z_i,\quad
+  \sigma=\sqrt{\frac{\sum_i(z_i-\bar z)^2}{K-1}},\quad
+  e=\bar z-V_0^{\mathrm{grid}}(s).
+\]
+Here $V_0^{\mathrm{grid}}$ uses bilinear interpolation on a $321\times321$
+grid for $(x,v)$. We evaluate the policy separately by rolling out
+$a^*(s)=\arg\max_a K^{-1}\sum_i\qhat_i(s,a)$.
+\begin{center}
+\begin{tabular}{lrrr}
+\toprule
+ & action A & action B & maximum\\
+\midrule
+member 1 & $0$ & $-2$ & $0$\\
+member 2 & $-2$ & $0$ & $0$\\
+mean & $-1$ & $-1$ & $-1$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\takeaway{Here the mean of the maxima is $0$ and the maximum of
+the means is $-1$. The members agree on the best value but disagree on
+how to attain it.}
+\end{frame}
+
+\begin{frame}{What the ensemble says, and how sure it is}
+\centering
+\includegraphics[width=0.98\textwidth]{week8_ensemble.pdf}
+
+\raggedright\small
+(a) Three runs with member sampling. For 128 validation starts we show
+mean policy return and mean $\bar z$. The band extends two mean spreads
+on each side of the estimate. (b) For seed 7, each point compares $|e|$
+with $\sigma$ at one start. The 256 test starts are inside the training
+start region. A further 256 starts with $1.8\le|x|\le2.4$ lie outside
+it, still within the dynamic programming grid. Points below the line
+satisfy $|e|<2\sigma$.
+\end{frame}
+
+\begin{frame}{Disagreement is not error}
+\small
+Means over three archived seeds. The table gives RMS error, mean spread
+and the fraction of states with $|e|<2\sigma$. Each batch has 32 episodes.
+\begin{center}
+\begin{tabular}{lccccc}
+\toprule
+ & return, & \multicolumn{2}{c}{inside the training box} &
+  \multicolumn{2}{c}{outside}\\
+ & test starts & error, spread & covered & error, spread & covered\\
+\midrule
+DQN (week 5), 120 batches & $-0.498$ & & & &\\
+ensemble, sample, 120 batches & $-0.515$ & $0.138$, $0.053$ & $29\%$ &
+  $0.342$, $0.162$ & $61\%$\\
+ensemble, optimism, 120 batches & $-0.639$ & $0.319$, $0.158$ & $44\%$ &
+  $0.492$, $0.369$ & $73\%$\\
+\midrule
+DQN (week 5), 600 batches & $-0.514$ & & & &\\
+ensemble, sample, 600 batches & $-0.498$ & $0.009$, $0.019$ & $100\%$ &
+  $0.309$, $0.100$ & $54\%$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item \textbf{Returns depend on the budget.} Member sampling trails
+        single DQN after 120 batches and leads after 600. It trains five
+        networks on the same number of environment transitions.
+  \item \textbf{After 120 batches} the sampling ensemble has an average
+        bias of $+0.091$ inside the start region. Coverage varies from
+        $2\%$ to $73\%$ across seeds.
+  \item \textbf{After 600 batches} the outside spread is about five times
+        the inside spread, but RMS error is more than thirty times as large.
+        Outside coverage ranges from $13\%$ to $100\%$.
+\end{itemize}
+\end{frame}
+
+\begin{insight}[what does the spread of an ensemble measure?]
+\question{After 120 batches the sampling ensemble has $|e|<2\sigma$
+at only $29\%$ of test starts on average. Why can five networks
+trained on different minibatches agree and still be wrong?}
+\answer{All members use the same architecture and replay buffer. Each
+has its own target network, but all learn by bootstrapping. If a value
+estimate propagates slowly through the 80 time steps, several members
+may have similar errors.
+
+Adding the same error to every member leaves the sample standard
+deviation unchanged. An ensemble can therefore have small spread
+even in the presence of substantial bias.
+
+The familiar $95\%$ rule concerns a Gaussian variable within roughly two
+population standard deviations of its mean. Five fitted networks give
+no such guarantee about the error relative to a reference value.}
+\takeaway{Check how often the error falls within the proposed bounds.
+Repeat the check under changes in the distribution of starting states.}
+\end{insight}
+
+\begin{frame}{Diagnostics and pitfalls for uncertainty-aware methods}
+\small
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\textbf{Diagnostics}
+\begin{itemize}
+  \item regret curves, over many seeds, against a rule without uncertainty;
+  \item calibration: is the error within the stated uncertainty as often as
+        claimed?
+  \item the spread over time: does it shrink where data accumulate?
+  \item behavior in states outside the data;
+  \item sensitivity to the prior;
+  \item equal budgets of data and of computation.
+\end{itemize}
+\end{column}
+\begin{column}{0.5\textwidth}
+\textbf{Pitfalls}
+\begin{itemize}
+  \item treating noise of the world as if more data could remove it;
+  \item treating uncalibrated spread as a confidence interval;
+  \item an exploration bonus large enough to dominate the task reward;
+  \item a prior which already contains the answer;
+  \item comparing with five times the computation;
+  \item calling a heuristic with a standard deviation in it Bayesian
+        inference.
+\end{itemize}
+\end{column}
+\end{columns}
+\medskip
+\textbf{Reward and information.} One can add an information term to the
+reward, $r^{\text{total}}_t=r^{\text{task}}_t+\eta\,r^{\text{info}}_t-c_t$,
+with $r^{\text{info}}$ the reduction of the posterior entropy or of the
+disagreement of an ensemble. This changes the task. In the Bayes-adaptive
+equation the information has a value without any such term, and exactly as
+much as it is worth for the task.
+\end{frame}
+
+%% =====================================================================
+\section{Applications}
+
+\begin{frame}{Where the belief-state view is used}
+\small
+\begin{center}
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.17\textwidth}
+                >{\raggedright\arraybackslash}p{0.27\textwidth}
+                >{\raggedright\arraybackslash}p{0.24\textwidth}
+                >{\raggedright\arraybackslash}p{0.195\textwidth}}
+\toprule
+Domain & belief & informative action & validation\\
+\midrule
+Quantum calibration and control & posterior over Hamiltonian and noise
+  parameters, drift & choice of pulse and measurement basis & held-out
+  device runs\\
+Molecular dynamics & uncertainty of a learned force field & an expensive
+  reference calculation for an uncertain configuration & independent
+  configurations and energies\\
+Robotics & posterior or ensemble over friction, mass, delays & a safe
+  excitation trajectory & hardware runs within constraints\\
+Experimental science & hypotheses and their parameters & the next
+  measurement & replication\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item Active learning and experimental design also choose actions
+        for their information. Their objectives can differ. A scientist
+        might seek a precise estimate of a parameter or a high final reward.
+  \item In a \textbf{partially observable MDP} observations provide
+        incomplete information about the physical state. A filter updates
+        its distribution. If the model is also unknown, the belief can be
+        a joint distribution over state and model.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Priors: where the physics enters, and where it can mislead}
+\small
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\textbf{Good sources of a prior}
+\begin{itemize}
+  \item symmetries and conservation laws;
+  \item a known model with unknown parameters (the Rabi curve of week 7:
+        one parameter in place of 17);
+  \item locality (the neighbors on the frozen lake);
+  \item simulations and earlier experiments.
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{What can go wrong}
+\begin{itemize}
+  \item a concentrated prior can slow adaptation to new evidence;
+  \item a posterior cannot put mass outside the support of its prior;
+  \item a misspecified likelihood can yield a narrow posterior around
+        a misleading value.
+\end{itemize}
+\end{column}
+\end{columns}
+\medskip
+\textbf{Two pictures, once more.}
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+ & Weeks 1--6 & The belief-state picture\\
+\midrule
+state & the physical state $S_t$ & $(S_t,\,p(M\mid D_t))$\\
+what is learned & $q$, $v$, $\pi$ & a posterior over $M$, $q$ or
+  $\bm{w}$\\
+exploration & added randomness & a consequence of planning with beliefs\\
+what is hard & stability, data & inference, and planning over beliefs\\
+\bottomrule
+\end{tabular}
+\end{center}
+Compare predictions on held-out data and repeat decisions under
+several plausible priors. Which choices change?
+\end{frame}
+
+\begin{frame}{Summary of week 8}
+\small
+\begin{itemize}
+  \item \textbf{A belief summarizes the evidence.} Given the model family,
+        likelihood and prior, we can plan over states and posteriors to
+        maximize expected return under the prior.
+  \item \textbf{Information matters through future decisions.} At $b=0.5$
+        two sensor readings offered no gain over one. The option of a
+        third made the second worthwhile.
+  \item \textbf{The optimal rule for two arms still incurs regret.}
+        Thompson sampling incurred about $51$--$61\%$ more at the
+        horizons tested.
+  \item \textbf{Exact planning is expensive.} For 300 pulls of two arms
+        there are about 349 million count vectors including terminal states.
+  \item \textbf{Planning with the posterior mean can stop learning.}
+        In the corridor, sampling and optimism produced useful evidence
+        at the cost of failed jumps.
+  \item \textbf{Networks can share errors.} In the oscillator example
+        the rule $|e|<2\sigma$ held at only $29\%$ of test starts on
+        average after 120 batches of member sampling.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Computer lab Friday March 12, and next week}
+\small
+\textbf{In the lab} (\texttt{week8.ipynb}):
+\begin{itemize}
+  \item Exercise 1: derive both Bayesian updates of the sensing problem.
+        Then make a wrong commitment to the right three times as costly as
+        one to the left. How do the thresholds move?
+  \item Exercise 2: keep a finite cutoff and discount future rewards.
+        Compare decisions at fixed counts as you vary the cutoff and
+        the discount factor.
+  \item Exercise 3: the corridor with a posterior quantile in place of
+        ``mean plus $1.8$ standard deviations'', and with a larger cost of a
+        failed jump. For which cost is it better never to jump, averaged
+        over a prior on $p$?
+  \item Exercise 4: ensembles of 2, 5 and 10 members. Does the coverage
+        after 120 batches improve? Then give every member its own replay
+        buffer.
+  \item Exercise 5: a Gaussian process as a surrogate for an unknown
+        response, with the next experiment chosen where the predicted
+        standard deviation is largest (\texttt{gp.py}). Compare with a
+        uniform grid.
+\end{itemize}
+\textbf{Reading:} Lecture 7 of the lecture slides; Ghavamzadeh et al.,
+\emph{Bayesian Reinforcement Learning: A Survey}, Found.\ Trends Mach.\
+Learn.\ \textbf{8}, 359 (2015); Duff, \emph{Optimal Learning} (PhD thesis,
+2002); Osband et al., \emph{Deep Exploration via Bootstrapped DQN}, NeurIPS
+2016.
+
+\medskip
+\textbf{Next week:} reinforcement learning for quantum applications: state
+preparation and gates, feedback with measurements, error correction and
+sensing.
+\end{frame}
+
+\end{document}

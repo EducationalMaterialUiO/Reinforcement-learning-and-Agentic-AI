@@ -51,15 +51,22 @@ class Lab:
         return observation
 
     def _execute(self, name, arguments):
-        if name not in SCHEMA or set(arguments) != set(SCHEMA[name]):
+        if self.done:
+            return {"error": "episode already closed"}
+        if not isinstance(name, str) or name not in SCHEMA or set(arguments) != set(SCHEMA[name]):
             return {"error": f"unknown tool or arguments: {name}{tuple(arguments)}"}
         for key, allowed in SCHEMA[name].items():
             value = arguments[key]
             if isinstance(allowed[0], str):
-                if value not in allowed:
+                if not isinstance(value, str) or value not in allowed:
                     return {"error": f"{key} must be one of {allowed}"}
+            elif isinstance(value, (bool, np.bool_)) or not isinstance(
+                    value, (int, float, np.integer, np.floating)):
+                return {"error": f"{key} must be a number"}
+            elif key == "shots" and not isinstance(value, (int, np.integer)):
+                return {"error": "shots must be an integer"}
             elif not allowed[0] <= value <= allowed[1]:
-                return {"error": f"{key} = {value:.4g} is outside [{allowed[0]}, {allowed[1]}]"}
+                return {"error": f"{key} must lie in [{allowed[0]}, {allowed[1]}]"}
         if name == "lookup":
             return {"value": DATASHEET[0], "uncertainty": DATASHEET[1]}
         if name == "measure":
@@ -103,7 +110,12 @@ def fixed_pipeline(lab, trace=None, shots=30):
 
 
 def closed_loop(lab, trace=None, trust=1.0, shots=20, max_calls=40):
-    """Think, act, observe, until the posterior is narrow enough."""
+    """Stop at the uncertainty threshold or after max_calls measurement
+    attempts, including refused requests. Lookup and answer are separate."""
+    if not isinstance(max_calls, (int, np.integer)) or max_calls < 0:
+        raise ValueError("max_calls must be a nonnegative integer")
+    if not np.isfinite(trust) or trust < 0:
+        raise ValueError("trust must be finite and nonnegative")
     sheet = lab.call("lookup", key="rabi_frequency")
     memory, scale = [], 1.0
     for _ in range(max_calls):
@@ -117,11 +129,15 @@ def closed_loop(lab, trace=None, trust=1.0, shots=20, max_calls=40):
         if trace is not None:
             trace.append(f"action:  measure(tau={tau:.2f}, shots={shots}) -> "
                          + ("refused" if "error" in result else f"{result['excited']} excited"))
-        if "error" in result:                                        # observe: the tool refused
+        if "error" in result:
+            if tau <= SCHEMA["measure"]["tau"][1]:
+                raise ValueError(result["error"])
             scale *= 0.5
             continue
         memory.append((tau, shots, result["excited"]))
-    lab.call("answer", tau_pi=np.pi / posterior(memory, sheet, trust)[0])
+    # At the budget boundary, the last observation still counts.
+    mean, _ = posterior(memory, sheet, trust)
+    lab.call("answer", tau_pi=np.pi / mean)
     if trace is not None:
         trace.append(f"action:  answer(tau_pi={np.pi / mean:.4f}) -> {'right' if lab.success else 'wrong'}")
 
@@ -143,7 +159,7 @@ CONTROLLERS = (("from the document", from_document, {}),
                ("fixed pipeline", fixed_pipeline, {}),
                ("closed loop, trusts the data sheet", closed_loop, dict(trust=1.0)),
                ("closed loop, data sheet as a hint", closed_loop, dict(trust=0.2)),
-               ("closed loop, no data sheet", closed_loop, dict(trust=0.0)))
+               ("closed loop, uniform prior", closed_loop, dict(trust=0.0)))
 
 
 if __name__ == "__main__":

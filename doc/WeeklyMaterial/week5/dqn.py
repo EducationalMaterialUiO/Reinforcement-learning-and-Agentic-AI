@@ -17,7 +17,7 @@ with the two devices of Mnih et al. (2015):
 Experience is collected with an epsilon-greedy policy by 32 oscillators side
 by side; a "batch" is 32 episodes = 2560 transitions, as for PPO in week 3.
 
-Run:  python dqn.py     (prints the numbers quoted on the slides)
+Run:  python dqn.py     (one run with seed 7)
 """
 from dataclasses import dataclass
 
@@ -60,13 +60,16 @@ class QNetwork(nn.Module):
 def observe(x, v, t):
     """Network input for arrays x, v and one time step t."""
     clock = np.full(len(x), 1 - t / HORIZON, np.float32)
-    return torch.as_tensor(np.stack((x / 1.5, v / 1.5, clock), axis=1))
+    return torch.as_tensor(np.stack((x / 1.5, v / 1.5, clock), axis=1),
+                           dtype=torch.float32)
 
 
 class ReplayBuffer:
     """The last `capacity` transitions (S, A, R, S', end of episode)."""
 
     def __init__(self, capacity):
+        if capacity <= 0:
+            raise ValueError("capacity must be positive")
         self.capacity, self.size, self.next = capacity, 0, 0
         self.obs = torch.zeros(capacity, 3)
         self.obs_next = torch.zeros(capacity, 3)
@@ -75,6 +78,12 @@ class ReplayBuffer:
         self.done = torch.zeros(capacity, dtype=torch.bool)
 
     def add(self, obs, action, reward, obs_next, done):
+        # Avoid repeated write indices when a single insertion fills the ring.
+        if len(obs) > self.capacity:
+            skip = len(obs) - self.capacity
+            self.next = (self.next + skip) % self.capacity
+            obs, obs_next = obs[skip:], obs_next[skip:]
+            action, reward, done = action[skip:], reward[skip:], done[skip:]
         idx = (self.next + torch.arange(len(obs))) % self.capacity
         self.obs[idx], self.obs_next[idx] = obs, obs_next
         self.action[idx], self.reward[idx], self.done[idx] = action, reward, done
@@ -82,6 +91,9 @@ class ReplayBuffer:
         self.size = min(self.size + len(obs), self.capacity)
 
     def sample(self, n, generator):
+        """Draw n transitions uniformly with replacement."""
+        if self.size == 0 or n <= 0:
+            raise ValueError("sample needs a nonempty buffer and a positive count")
         idx = torch.randint(self.size, (n,), generator=generator)
         return (self.obs[idx], self.action[idx], self.reward[idx],
                 self.obs_next[idx], self.done[idx])
@@ -130,13 +142,20 @@ def evaluate_q(model, bank):
         x, v, reward = step(x, v, FORCES32[action])
         total += reward
     return dict(mean_return=float(total.mean()), belief=belief,
-                stderr=float(total.std(ddof=1) / np.sqrt(len(total))))
+                stderr=float(total.std(ddof=1) / np.sqrt(len(total)))
+                if len(total) > 1 else float("nan"))
 
 
 def train(seed=7, config=None, verbose=True):
     """Train one Q-network.  Returns the model and the history: one row per
     batch of 32 episodes, with the validation return every fifth batch."""
     config = config or Config()
+    if min(config.n_episodes, config.batches, config.minibatch, config.refresh) <= 0:
+        raise ValueError("episode, batch, minibatch and refresh counts must be positive")
+    if config.minibatch > min(config.capacity, config.n_episodes * HORIZON * config.batches):
+        raise ValueError("not enough transitions for the first update")
+    if len(config.epsilon) != 2 or not all(0 <= e <= 1 for e in config.epsilon):
+        raise ValueError("epsilon must specify two probabilities")
     torch.set_num_threads(1)
     torch.manual_seed(seed)
     generator = torch.Generator().manual_seed(seed)
@@ -174,7 +193,8 @@ def train(seed=7, config=None, verbose=True):
                 if steps % config.refresh == 0:
                     frozen.load_state_dict(model.state_dict())     # w^- <- w
         row = dict(batch=batch, transitions=batch * HORIZON * n, epsilon=eps,
-                   loss=float(np.mean(losses)), q_max=float(np.mean(values)))
+                   loss=float(np.mean(losses)) if losses else None,
+                   q_max=float(np.mean(values)) if values else None)
         if batch % 5 == 0 or batch == config.batches:
             e = evaluate_q(model, validation)
             row["validation_return"] = e["mean_return"]     # what the policy gets

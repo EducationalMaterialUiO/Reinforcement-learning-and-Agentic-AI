@@ -1,0 +1,973 @@
+%% FYS4425/9425, spring 2027.  Week 9, Wednesday March 17, 2027.
+%% Reinforcement learning for quantum applications: the device as the
+%% environment, circuit design as a search problem with an exact reference,
+%% gate design with rewards estimated from measurements (robust pulses,
+%% simulator and device), error correction as a partially observed decision
+%% problem, sensing, quantum agents, and a design checklist.
+%% Sources (all in doc/BookML/FYS4425 of the MachineLearning repository):
+%%   LectureSlides/Lecture 8 - RL for Quantum Applications.pdf
+%%   Notebooks/week8.ipynb  (RL for quantum applications, first version of
+%%                           the course)
+%%   WeeklySlides/week4, week6, week7 and week8 (the qubit examples)
+%% The figures week9_*.pdf are written by make_week9_figures.py; the same
+%% code is in week9.ipynb.  Every number quoted here is printed by
+%% circuits.py, pulses.py, qec.py or make_week9_figures.py.
+%% Build:  pdflatex week9.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\graphicspath{{./}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+\newcommand{\takeaway}[1]{\begin{block}{}#1\end{block}}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\cS}{\mathcal{S}}
+\newcommand{\cA}{\mathcal{A}}
+\newcommand{\vhat}{\hat v}
+\newcommand{\qhat}{\hat q}
+\definecolor{boxblue}{RGB}{225,236,246}
+\definecolor{dblue}{RGB}{0,68,136}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 9: Reinforcement Learning for Quantum Applications}
+\subtitle{Circuits, gates and error correction as decision problems, with
+  the device as the environment\\[3pt]
+  \small FYS4425/9425 Reinforcement Learning and AI Agents for the Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Wednesday March 17, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 9}
+\small
+\textbf{Lecture, Wednesday March 17 (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{The device is the environment:} what the agent can see and
+        do in a quantum experiment, and the families of applications
+  \item \textbf{Circuit design:} a search problem small enough to solve
+        exactly, and what Q-learning finds
+  \item \textbf{Gate design:} a policy gradient with rewards estimated from
+        measurements, robust pulses, and the step from simulator to device
+  \item \textbf{Feedback and error correction:} a partially observed
+        decision problem, and a decoder which is learned
+  \item \textbf{Sensing, and quantum agents:} what we have already done, and
+        what a quantum computer could add
+  \item \textbf{A checklist} for a reinforcement-learning project on a
+        quantum system
+\end{itemize}
+\medskip
+\textbf{Computer lab, Friday March 19:} work on finalizing project 1. The
+notebook of the week (\texttt{week9.ipynb}) is there for those who want to
+try the examples.
+
+\medskip
+\textbf{Material of the week:} these slides, \texttt{week9.ipynb}, and the
+programs \texttt{circuits.py}, \texttt{pulses.py} and \texttt{qec.py}
+(NumPy; SciPy only for one reference in \texttt{pulses.py}).
+\end{frame}
+
+\begin{frame}{Where we are}
+\small
+A qubit has followed us through the course:
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+week & task & what it taught\\
+\midrule
+4 & pulses with noise, tabular Q-learning & closed loop against a fixed sequence\\
+6 & the same with a network and PPO & one policy for all target states\\
+7 & calibration of a Rabi frequency & acting to learn, with a posterior\\
+8 & belief states & what the agent knows is part of the state\\
+\bottomrule
+\end{tabular}
+\end{center}
+In all of them the agent was a classical program, and the qubit was the
+environment. That is the situation of nearly all applications in quantum
+technology, and this week we treat it systematically:
+\begin{itemize}
+  \item which decision problems appear, and what makes each of them hard;
+  \item three of them worked through with programs, each with a reference
+        which does not use reinforcement learning.
+\end{itemize}
+The lecture follows the review by Bukov and Marquardt (arXiv:2601.18953).
+\takeaway{The methods are those of weeks 2 to 8. What is new is the
+environment: measurements are random, they disturb the system, and every
+one of them costs time on a device.}
+\end{frame}
+
+%% =====================================================================
+\section{The device is the environment}
+
+\begin{frame}{The device is the environment}
+\small
+\begin{columns}[T]
+\begin{column}{0.53\textwidth}
+\centering
+\begin{tikzpicture}[>=Stealth,font=\scriptsize,
+  box/.style={draw,rounded corners,minimum width=2.7cm,minimum height=0.9cm,align=center}]
+\node[box,fill=boxblue] (agent) at (0,2.0) {agent (classical)\\ policy $\pi(a\mid h_t)$};
+\node[box,fill=red!10] (dev) at (0,0) {quantum device\\ state $\rho_t$ (hidden)};
+\draw[->,thick] (agent.east) -- ++(0.5,0) |- node[pos=0.25,right,align=left]{action $A_t$:\\ pulse, gate,\\ measurement} (dev.east);
+\draw[->,thick] (dev.west) -- ++(-0.5,0) |- node[pos=0.25,left,align=right]{record $O_{t+1}$:\\ bits, counts,\\ syndromes} (agent.west);
+\end{tikzpicture}
+\end{column}
+\begin{column}{0.45\textwidth}
+\begin{itemize}
+  \item In an experiment the agent never sees the wave function. It sees
+        classical data.
+  \item Measurements can be noisy and disturb the state.
+  \item The reward is often terminal: a fidelity, an energy, a logical bit
+        which survived.
+  \item The policy acts on the history
+        \[ h_t=(o_1,a_1,\dots,o_t). \]
+\end{itemize}
+\end{column}
+\end{columns}
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+object & meaning in a quantum experiment & example\\
+\midrule
+state $S_t$ & the complete physical state & $\rho_t$, in a simulator only\\
+observation $O_t$ & what was measured & syndrome, counts\\
+action $A_t$ & a control operation & pulse, gate, choice of measurement\\
+reward $R_{t+1}$ & score of the task & fidelity, energy, survival\\
+episode & one full protocol & a pulse sequence\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{frame}
+
+\begin{frame}{Five families of applications}
+\small
+They differ in what the action does to the quantum system, and in what makes
+the problem hard.
+\begin{center}\footnotesize
+\begin{tabular}{llll}
+\toprule
+application & action & reward & main difficulty\\
+\midrule
+state preparation & control Hamiltonian & terminal fidelity & long horizons\\
+gate design & pulse shape, calibration & gate fidelity & samples from hardware\\
+circuit design & add or change a gate & energy, circuit cost & combinatorial search\\
+feedback, correction & correction in real time & logical success & partial observation\\
+metrology & choice of measurement & information, final error & posterior uncertainty\\
+\bottomrule
+\end{tabular}
+\end{center}
+\medskip
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\textbf{Where can the agent train?}
+\begin{itemize}
+  \item in a \emph{simulator}: cheap, the state is available, and the model
+        may be wrong;
+  \item on the \emph{device}: the right physics, and every reward costs
+        measurements;
+  \item \emph{both}: train in the simulator, then adapt on the device.
+\end{itemize}
+\end{column}
+\begin{column}{0.5\textwidth}
+\textbf{Model-free updates} use observed transitions. Training them
+in a simulator can still transfer errors in its Hamiltonian or noise
+model to the learned policy.
+\end{column}
+\end{columns}
+\takeaway{Today: circuit design, gate design and error correction. State
+preparation was weeks 4 and 6, metrology week 7.}
+\end{frame}
+
+\begin{insight}[why not give the policy the wave function?]
+\question{In a simulator the full state $\rho_t$ is available, the problem
+is a Markov decision process, and learning is easier. Why not train a policy
+$\pi(a\mid\rho_t)$ and use it on the device?}
+\answer{The device returns a measurement record.
+\begin{itemize}
+  \item A single copy does not reveal an arbitrary unknown state.
+        Full tomography of a general $n$-qubit state requires many
+        copies, with exponentially many real parameters to estimate.
+  \item A policy on $\rho_t$ is still useful \emph{if it turns out to be
+        open loop}: a pulse sequence or a circuit found with the help of the
+        state can be replayed without looking. Examples 1 and 2 are of this
+        kind.
+  \item If the task needs feedback (noise which must be corrected as it
+        happens), we can condition on the record or a state estimate.
+        Example 3 is of this kind.
+\end{itemize}}
+\takeaway{Before any training: write down what is observed on the device,
+and whether the final product is a fixed sequence or a feedback rule.}
+\end{insight}
+
+%% =====================================================================
+\section{Circuit design}
+
+\begin{frame}[fragile]{Example 1: a circuit as a sequence of decisions}
+\small
+\begin{columns}[T]
+\begin{column}{0.40\textwidth}
+Three qubits on a line start in $|000\rangle$. An action appends one of ten
+gates:
+\begin{itemize}
+  \item $H$ or $S$ on one qubit;
+  \item CNOT between neighbors, in either direction.
+\end{itemize}
+The circuit grows as
+\[ |\psi_{t+1}\rangle = G(a_t)\,|\psi_t\rangle . \]
+Reward: $+1$ when the target state is reached, $-0.02$ per gate. At most 12
+gates.
+
+\medskip
+With these gates exactly $1080$ states can be reached. The shortest circuit
+to each of them follows from a breadth-first search: an exact reference.
+\end{column}
+\begin{column}{0.59\textwidth}
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{6}{7.2}\selectfont]
+for _ in range(max_gates):
+    q = Q.setdefault(k, np.zeros(len(GATES)))
+    a = int(rng.integers(len(GATES))) if rng.random() < eps else \
+        int(rng.choice(np.flatnonzero(q == q.max())))
+    psi = UNITARIES[a] @ psi
+    k_next = key(psi)
+    done = k_next == goal
+    future = 0.0 if done else gamma * Q.setdefault(k_next, np.zeros(len(GATES))).max()
+    q[a] += alpha * (-gate_cost + float(done) + future - q[a])
+    k = k_next
+    if done:
+        break
+\end{lstlisting}
+Tabular Q-learning of week 4. The table is a dictionary: a state gets a row
+when it is first seen. The key is the state vector with its global phase
+removed.
+\end{column}
+\end{columns}
+\medskip
+For the GHZ state $(|000\rangle+|111\rangle)/\sqrt2$ the search gives three
+gates, $H_0$, CNOT$_{01}$, CNOT$_{12}$. Q-learning finds them in all five
+runs, the first time after 5 to 51 episodes.
+\end{frame}
+
+\begin{frame}{How often does the final policy reach its target?}
+\small
+\centering
+\includegraphics[width=0.93\textwidth]{week9_circuits.pdf}
+
+\raggedright
+\begin{itemize}
+  \item Of 1080 states, 531 need 7 or 8 gates and 32 need 10.
+  \item At distances 1--3 the final policy finds a shortest circuit for all 19 sampled targets.
+        From 4 to 9 gates it finds the target for 47 of 48, and the shortest
+        circuit for 34 of them.
+  \item For the eight targets at distance 10 the greedy policy does not
+        reach the target after 4000 episodes.
+\end{itemize}
+\takeaway{The cap stays at twelve gates. A target ten steps away leaves
+only two moves for detours. We bootstrap at truncation and omit the
+remaining budget from the Q-table.}
+\end{frame}
+
+\begin{insight}[the agent saw almost every state, and still failed]
+\question{On one ten-gate target the agent visited about 1050 of the
+1080 states. Why did only one of five final policies succeed?}
+\answer{A visit gives only a local update.
+\begin{itemize}
+  \item The only informative reward is at the target. Until it is reached
+        once, all the table learns is ``every gate costs $0.02$''.
+  \item With random gates the target is reached rarely: of 4000 random
+        circuits of 12 gates, $5\%$ pass through the GHZ state, and none
+        through the state at distance 10.
+  \item After a first success the value must travel back ten steps, one
+        update at a time.
+\end{itemize}
+The search uses something Q-learning was not given: the model. It can
+\emph{continue from any state} it has seen. The agent must walk there again
+from $|000\rangle$.}
+\takeaway{Breadth-first search is an exact reference when the model
+and the list of reachable states fit in memory.}
+\end{insight}
+
+\begin{frame}{Circuit design in practice}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Where the action is a gate}
+\begin{itemize}
+  \item \emph{State preparation and compilation} with the gates and the
+        connectivity of a given device.
+  \item \emph{Ansatz search for variational algorithms:} the reward is an
+        energy, estimated from measurements.
+  \item \emph{Routing:} SWAP gates, so that two-qubit gates act on
+        neighbors.
+\end{itemize}
+A typical reward,
+$R = R_{\text{task}} - \lambda\, d - \mu\, N_{\text{2q}}$,
+charges for the depth $d$ and the number $N_{\text{2q}}$ of two-qubit gates.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{What changes with size}
+\begin{itemize}
+  \item Our example has $1080$ states. With general rotations, or with more
+        qubits, the states cannot be listed: for $n$ qubits there are
+        $2^{O(n^2)}$ stabilizer states alone.
+  \item The table is replaced by a network, the state vector by the circuit
+        itself or by measured quantities.
+  \item Sparse rewards remain the obstacle. Curricula, shaped rewards and
+        search guided by a learned value are the usual answers.
+\end{itemize}
+\end{column}
+\end{columns}
+\smallskip
+\textbf{The baseline to beat} is not a random circuit. It is the compiler:
+exact synthesis for small cases, the heuristics of the transpilers for
+large ones.
+\takeaway{A learned circuit is a claim which can be checked: simulate it,
+count its gates, and compare with the best known construction.}
+\end{frame}
+
+%% =====================================================================
+\section{Gate design from measured rewards}
+
+\begin{frame}[fragile]{Example 2: an X gate on a qubit with an unknown detuning}
+\small
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+A pulse of three segments. Segment $k$ rotates by the angle $\theta_k$ about
+an axis in the $x$-$y$ plane with phase $\phi_k$. A detuning $\delta$ tilts
+the axis:
+\[ U_k=\exp\!\Big[-\tfrac{i\theta_k}{2}\big(\cos\phi_k X+\sin\phi_k Y+\delta Z\big)\Big]. \]
+$\delta$ is unknown, drifts, and lies in $[-0.3,0.3]$ (in units of the Rabi
+frequency). The gate fidelity is
+$F=|\mathrm{tr}(X^\dagger U_3U_2U_1)|^2/4$.
+
+\medskip
+\textbf{Policy:} a Gaussian $N(\mu,\sigma^2 I_6)$ over the six numbers
+$(\theta_k,\phi_k)$. One episode is one pulse: a problem with a single step
+and a continuous action.
+\end{column}
+\begin{column}{0.51\textwidth}
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{6}{7.2}\selectfont]
+noise = rng.standard_normal((batch, 2 * SEGMENTS))
+x = mu + s * noise
+x[:, :SEGMENTS] = np.clip(x[:, :SEGMENTS], 0.0, THETA_MAX)
+r = reward(x, rng, where, shots, eps)
+z = (r - r.mean()) / (r.std() + 1e-12)
+mu = mu + alpha * s * (z[:, None] * noise).mean(axis=0) * np.sqrt(batch)
+\end{lstlisting}
+The Gaussian score is $\mathrm{noise}/\sigma$. We standardize
+rewards within each batch, rescale the step and clip the updated angles.
+
+\medskip
+\textbf{Three sources of reward}
+\begin{itemize}
+  \item simulator, $\delta=0$: the exact $F$;
+  \item simulator, $\delta$ random: the exact $F$;
+  \item simulated device, random $\delta$, 60 randomized input trials.
+\end{itemize}
+\end{column}
+\end{columns}
+\medskip
+All 16 proposals share a detuning for one update. We redraw it at the
+next update to model slow drift.
+\end{frame}
+
+\begin{frame}{How much does a fidelity estimate cost?}
+\small
+Draw an eigenstate of $X$, $Y$ or $Z$ uniformly from the six choices
+on each trial. Test whether the output passes the ideal projection.
+Up to phase, write the relative gate as
+\[
+ X^\dagger U=aI-i\vec b\cdot\vec\sigma,\qquad
+ a^2+|\vec b|^2=1,\qquad F=a^2 .
+\]
+On axis $j$ the pass probability is $a^2+b_j^2$. Averaging over axes gives
+$p=(1+2F)/3$. With independent draws at fixed detuning,
+\[
+ K\sim\mathrm{Binomial}(N,p),\qquad
+ \widehat F=\frac{3K/N-1}{2},\qquad
+ \mathrm{sd}(\widehat F)=\frac32\sqrt{\frac{p(1-p)}{N}}.
+\]
+For $N=60$ and $F=0.97$ this is $0.027$. The code parameter
+\texttt{shots=10} sets $N=6\times10$. Fixing the count per input would
+generally give a different variance.
+\takeaway{One update costs $16\times60=960$ trials. Training for 600
+updates costs $576\,000$ trials per seed.}
+\end{frame}
+
+\begin{frame}{Starting from the plain pulse}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{References which use the model}
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+pulse & $1-F$, averaged & total angle\\
+\midrule
+plain $\pi$ pulse & $0.0294$ & $180^\circ$\\
+CORPSE & $0.00094$ & $780^\circ$\\
+direct search & $0.00015$ & $761^\circ$\\
+\bottomrule
+\end{tabular}
+\end{center}
+CORPSE is the composite pulse of Cummins, Llewellyn and Jones (2003):
+$420^\circ$, $300^\circ$, $60^\circ$ with phases $0$, $\pi$, $0$. It cancels
+the error to first order in $\delta$. Multistart Nelder--Mead gives a
+numerical reference without a global guarantee.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{Policy gradient, started at the plain pulse}\\
+(600 updates of 16 pulses, five seeds)
+\begin{center}
+\begin{tabular}{lc}
+\toprule
+reward from & $1-F$, averaged\\
+\midrule
+simulator, $\delta=0$ & $0.0310$\\
+simulator, $\delta$ random & $0.0318$\\
+device, 60 trials & $0.0305$\\
+\bottomrule
+\end{tabular}
+\end{center}
+All three remain close to the plain pulse.
+\end{column}
+\end{columns}
+\medskip
+\begin{itemize}
+  \item At resonance the plain pulse already achieves $F=1$.
+  \item Random detuning rewards robustness. These runs still give little
+        improvement with the chosen exploration schedule.
+\end{itemize}
+\takeaway{A policy gradient explores near its mean. What it finds depends
+on where it starts.}
+\end{frame}
+
+\begin{frame}{From random starts: two of twelve find a robust pulse}
+\small
+\centering
+\includegraphics[width=0.86\textwidth]{week9_pulses.pdf}
+
+\raggedright
+\begin{itemize}
+  \item Ten runs end near the plain pulse ($0.028$ to $0.042$). Two end at
+        $0.0020$ and $0.0023$. The best reduces infidelity about fourteenfold.
+  \item The better one: angles $60^\circ$, $289^\circ$, $60^\circ$, phases
+        $-15^\circ$, $-166^\circ$, $-16^\circ$. Its $409^\circ$ total
+        angle is about half of CORPSE's, at twice its infidelity.
+  \item With 60 trials per reward, four runs reach $0.0051$--$0.0129$.
+        None reaches $0.005$.
+\end{itemize}
+\takeaway{Compare the full distribution across seeds. Choosing the
+best of twelve runs requires a larger budget than a single training.}
+\end{frame}
+
+\begin{frame}{From the simulator to the device}
+\small
+\centering
+\includegraphics[width=0.84\textwidth]{week9_gap.pdf}
+
+\raggedright
+The simulated device has a $5\%$ amplitude error.
+\begin{center}\footnotesize
+\begin{tabular}{lccc}
+\toprule
+$1-F$, averaged over $\delta$ & plain pulse & CORPSE & learned in the simulator\\
+\midrule
+in the simulator & $0.0294$ & $0.00094$ & $0.0020$\\
+on the device & $0.0361$ & $0.0118$ & $0.0092$\\
+\bottomrule
+\end{tabular}
+\end{center}
+Within one 100-update schedule, mean infidelity over five seeds reaches
+$0.0027$ at 9600 trials and $0.0022$ at $48\,000$. Starting from the
+plain pulse gives $0.029$ at $48\,000$ trials.
+\takeaway{Chapter 22 also tests schedules ending at 10 or 50 updates.
+Their exploration widths differ at the same shot count.}
+\end{frame}
+
+\begin{insight}[CORPSE lost its advantage on the device]
+\question{In the simulator CORPSE is twice as good as the learned pulse. On
+the device, with pulses $5\%$ too strong, it is worse ($0.0118$ against
+$0.0092$). What happened, and what does it say about robust design?}
+\answer{The two errors enter the dynamics differently.
+\begin{itemize}
+  \item CORPSE cancels the leading detuning error. At resonance its
+  rotations commute. The signed angle is $420^\circ-300^\circ+60^\circ
+  =180^\circ$, so a common fractional amplitude error still changes it.
+  \item For the learned phases the axes differ. Total unsigned angle
+        alone cannot predict the amplitude sensitivity.
+  \item We can randomize both errors during training, then evaluate
+        pulses on a separate grid of amplitudes and detunings.
+\end{itemize}}
+\takeaway{Robustness depends on the error model. Measurement-based
+fine-tuning can address unmodeled errors at additional shot cost.}
+\end{insight}
+
+%% =====================================================================
+\section{Feedback and error correction}
+
+\begin{frame}{When the policy must look: feedback}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Examples 1 and 2 produced a fixed sequence. With noise which acts
+\emph{during} the protocol, a fixed sequence cannot react. The agent must
+measure and correct.
+\begin{itemize}
+  \item A measurement gives partial information and disturbs the state
+        (backaction).
+  \item The agent's knowledge is a belief, updated by Bayes' rule after
+        every record: the belief state of week 8.
+  \item The policy is a function of the record, $\pi(a\mid h_t)$, or of a
+        summary of it: a filter, a window of the last records, or the
+        hidden state of a recurrent network.
+\end{itemize}
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{Error correction is feedback with a clever measurement.}
+
+A logical bit is stored in several qubits. One measures \emph{parities}
+(the syndrome): they reveal where an error happened without revealing the
+stored bit.
+
+\medskip
+The decision problem:
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+hidden state & the pattern of errors\\
+observation & the syndrome, itself noisy\\
+action & which qubit to correct\\
+reward & the logical bit survives\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{column}
+\end{columns}
+\medskip
+A \emph{decoder} is a policy for this problem. The standard decoders are
+built from a model of the noise. A learned decoder needs only data, and can
+adapt to noise which the model does not describe.
+\end{frame}
+
+\begin{frame}[fragile]{Example 3: the three-qubit code with noisy syndromes}
+\small
+\begin{columns}[T]
+\begin{column}{0.46\textwidth}
+The bit is stored as $000$ or $111$. In every round
+\begin{enumerate}
+  \item each qubit flips with probability $p=0.02$;
+  \item the syndrome $(e_1\oplus e_2,\; e_2\oplus e_3)$ is measured, each
+        bit reported wrongly with probability $q$;
+  \item the decoder may flip one qubit.
+\end{enumerate}
+The bit is lost if two or three qubits are flipped at the end (30 rounds).
+
+\begin{center}
+\begin{tabular}{cc}
+\toprule
+syndrome & single-error lookup\\
+\midrule
+00 & nothing\\
+01 & qubit 3\\
+10 & qubit 1\\
+11 & qubit 2\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{column}
+\begin{column}{0.52\textwidth}
+\textbf{Decoders}
+\begin{itemize}
+  \item \emph{lookup:} believe the latest syndrome;
+  \item \emph{repeat:} act if the same syndrome came twice;
+  \item \emph{filter} tracks eight patterns using $p,q$ and flips
+        the most likely wrong qubit if its probability exceeds $1/2$.
+  \item \emph{learned} uses the last $k$ reports and $k-1$ actions.
+\end{itemize}
+\begin{lstlisting}
+belief = (belief @ T) * L[syndrome]
+belief /= belief.sum(axis=1, keepdims=True)
+flipped = belief @ PATTERNS                  # P(qubit i is flipped), i = 1, 2, 3
+action = np.where(flipped.max(axis=1) > threshold, flipped.argmax(axis=1) + 1, 0)
+\end{lstlisting}
+After a correction, permute the belief by the same bit flip.
+Training uses the hidden error in simulation. The reward is $-1$ for
+a majority error, $-0.1$ for one wrong qubit and zero otherwise.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Following a correction through the next round}
+\small
+Let $b(e)$ be the probability of error pattern $e$ after the last
+correction. Write $T$ for the independent bit-flip transition matrix
+and $L_s(e)$ for the probability of report $s$ given $e$.
+\[
+ \widetilde b(e)=\frac{(bT)(e)L_s(e)}{\sum_{e'}(bT)(e')L_s(e')},
+ \qquad b_{\rm next}(e)=\widetilde b(e\oplus m).
+\]
+The mask $m$ is zero for no action and has a single one for a correction.
+Forgetting it makes the filter reason about the register before its own action.
+
+\medskip
+\begin{itemize}
+ \item Training resets at the first majority error.
+ \item Independent evaluation tests the final majority after 30 rounds.
+       A later flip can undo an earlier error.
+\end{itemize}
+\takeaway{Without correction the odd-flip probability per bit is
+$r=[1-(1-2p)^{30}]/2$. The exact failure probability is
+$3r^2-2r^3=0.2860$ at $p=0.02$.}
+\end{frame}
+
+\begin{frame}{A learned decoder between the lookup table and the filter}
+\small
+\centering
+\includegraphics[width=0.93\textwidth]{week9_qec.pdf}
+
+\raggedright
+\begin{center}
+\begin{tabular}{lccccc}
+\toprule
+failures after 30 rounds (\%), $q=$ & $0$ & $0.02$ & $0.05$ & $0.1$ & $0.2$\\
+\midrule
+no correction & $28.5$ & $28.5$ & $28.5$ & $28.5$ & $28.5$\\
+lookup & $3.4$ & $12.3$ & $25.2$ & $40.5$ & $49.8$\\
+same syndrome twice & $8.6$ & $9.2$ & $10.8$ & $15.4$ & $28.3$\\
+Bayes filter & $3.4$ & $9.1$ & $10.7$ & $13.9$ & $19.5$\\
+learned, last two syndromes & $3.4$ & $10.7$ & $12.6$ & $14.9$ & $25.3$\\
+\bottomrule
+\end{tabular}
+\end{center}
+At $q=0.10$ lookup is worse than no correction. For a fixed decoder
+$100\,000$ trials give a standard error of at most $0.16$ percentage
+points. Variation across training seeds is separate.
+\end{frame}
+
+\begin{frame}{What the agent learned, and what it needed}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{The learned rule at $q=0.05$}\\
+(no correction in the previous round)
+\begin{center}
+\begin{tabular}{lcccc}
+\toprule
+ & \multicolumn{4}{c}{syndrome now}\\
+before & 00 & 01 & 10 & 11\\
+\midrule
+00 & -- & -- & -- & flip 2\\
+01 & -- & flip 3 & -- & --\\
+10 & -- & -- & flip 1 & --\\
+11 & -- & -- & -- & flip 2\\
+\bottomrule
+\end{tabular}
+\end{center}
+After no correction the rule acts on a repeated nonzero syndrome.
+It also acts on 11 after 00.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{Memory and reward} (failures in \%, $q=0.05$)
+\begin{center}
+\begin{tabular}{lc}
+\toprule
+learned decoder & failures\\
+\midrule
+last syndrome only ($k=1$) & $31.3$\\
+last two ($k=2$) & $12.6$\\
+last three ($k=3$) & $13.1$\\
+$k=2$, reward only when lost & $15.1$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item A single report loses information about persistence.
+  \item At $k=3$ the same $400\,000$ training rounds now cover 1024 rows.
+  \item The shaped reward uses hidden errors in simulation.
+\end{itemize}
+\end{column}
+\end{columns}
+\takeaway{These are results for one trained table per setting. Repeat
+training before deciding whether a longer memory helps.}
+\end{frame}
+
+\begin{insight}[why act on 11 after 00?]
+\question{Start with a clean register, $p=0.02$ and $q=0.05$.
+How credible are reports 01 and 11 after the first round?}
+\answer{From a clean pattern, reporting 01 requires one readout error,
+whereas reporting 11 requires two. Include all eight possible patterns
+after the physical flips. With $|e|$ the number of flipped bits, use
+\[
+ w_s(e)=p^{|e|}(1-p)^{3-|e|}L_s(e),\qquad
+ P(e_j=1\mid s)=\frac{\sum_e e_j w_s(e)}{\sum_e w_s(e)}.
+\]
+\begin{center}
+\begin{tabular}{ccccc}
+\toprule
+report & qubit 1 & qubit 2 & qubit 3 & filter action\\
+\midrule
+01 & 0.0066 & 0.0200 & 0.2738 & wait\\
+11 & 0.0587 & 0.7931 & 0.0587 & flip 2\\
+\bottomrule
+\end{tabular}
+\end{center}}
+\takeaway{This explains a first-round distinction. Later reports must
+be interpreted using the updated prior, including past corrections.}
+\end{insight}
+
+\begin{frame}{Error correction at scale}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{What changes for real codes}
+\begin{itemize}
+  \item A surface code of distance $d$ has about $d^2$ syndrome bits per
+        round, measured thousands of times: no table, and no exact filter.
+  \item The policy is a network on syndrome histories: recurrent, or a
+        graph network on the checks and qubits of the code.
+  \item The decoder must be \emph{fast}: its answer is needed before the
+        next round, within a microsecond for superconducting qubits.
+  \item Reinforcement learning is also used to search for the codes
+        themselves and for the order of the measurements.
+\end{itemize}
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{Evaluation is the statistics of rare events}
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+measure & tests\\
+\midrule
+residual error weight & local errors removed?\\
+logical failure rate & the bit survives?\\
+scaling with distance & below threshold?\\
+latency & fast enough?\\
+\bottomrule
+\end{tabular}
+\end{center}
+A logical failure rate of $10^{-6}$ needs many millions of trials to
+measure, and a training loss says nothing about it.
+
+\medskip
+\textbf{The baseline:} minimum-weight perfect matching and its relatives.
+\end{column}
+\end{columns}
+\takeaway{The eight-state filter computes the posterior exactly
+under its noise model. Its choice minimizes the expected number of
+wrong bits in the current round.}
+\end{frame}
+
+%% =====================================================================
+\section{Sensing, and quantum agents}
+
+\begin{frame}{Metrology and adaptive sensing: we have been there}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+The task is to estimate an unknown parameter. The action chooses the next
+probe or measurement, given what has been seen.
+
+\medskip
+In Week 7 we chose durations for a Rabi pulse. The objective was
+successful inversions. After 1000 shots the mean regret was
+\begin{center}
+\begin{tabular}{lc}
+\toprule
+rule & regret\\
+\midrule
+fixed sweep & $90.7$\\
+Thompson, 17 arms, no model & $30.8$\\
+greedy, with the model & $12.4$\\
+Thompson, with the model & $7.2$\\
+\bottomrule
+\end{tabular}
+\end{center}
+The $7.2$ counts expected excess failures relative to the best available duration.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{The reward decides what is learned}
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+reward & tendency\\
+\midrule
+$-$ posterior variance & reduce uncertainty\\
+Fisher information & locally informative\\
+$-(\hat\theta-\theta)^2$ & terminal loss signal\\
+correct decision & tell hypotheses apart\\
+with a cost of time & stop early\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item The policy acts on the posterior: a belief-state policy (week 8).
+  \item The prior is part of the problem. Another prior is another task.
+  \item The baseline is the best non-adaptive design and the known adaptive
+        schemes.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{And if the agent is quantum?}
+\small
+\begin{columns}[T]
+\begin{column}{0.4\textwidth}
+\begin{center}\footnotesize
+\begin{tabular}{ccl}
+\toprule
+agent & env. & \\
+\midrule
+C & C & weeks 1 to 8\\
+C & Q & this lecture\\
+Q & C & quantum-enhanced\\
+Q & Q & fully quantum\\
+\bottomrule
+\end{tabular}
+\end{center}
+(C: classical, Q: quantum.) Nearly all applications to quantum technology
+are in the second row.
+\end{column}
+\begin{column}{0.55\textwidth}
+\textbf{What a quantum agent could gain}
+\begin{itemize}
+  \item If the environment can be queried in superposition, rewarded
+        actions can be marked by a phase and amplified (Grover): a quadratic
+        saving in the number of interactions.
+  \item A policy can be a parametrized quantum circuit, trained with the
+        policy gradient of week 3.
+\end{itemize}
+\vspace{-2pt}
+\textbf{What to keep in mind}
+\begin{itemize}
+  \item The speed-up needs an environment which answers coherently. A
+        laboratory or a robot does not.
+  \item Demonstrated gains are in the number of interactions, in small
+        tasks, not in time to solution.
+  \item For variational quantum policies there is no general evidence of an
+        advantage over networks.
+\end{itemize}
+\end{column}
+\end{columns}
+\takeaway{``Reinforcement learning for quantum systems'' is an established
+tool. ``Quantum reinforcement learning'' is a research question.}
+\end{frame}
+
+%% =====================================================================
+\section{A checklist}
+
+\begin{frame}{What the laboratory imposes}
+\small
+\begin{center}\footnotesize
+\begin{tabular}{lll}
+\toprule
+reality & consequence & seen today\\
+\midrule
+shots are expensive & count shots as the cost & $576\,000$ shots for one run\\
+noise drifts & train on a range, monitor & random detuning\\
+simulators are approximate & test the transfer, fine-tune & pulses $5\%$ too strong\\
+measurements are noisy & the policy needs memory & two syndromes, not one\\
+latency is finite & compact policies & a table of 64 rows\\
+the state is hidden & rewards from data only & shaped reward: simulator only\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Before training, answer:}
+\begin{enumerate}
+  \item What is actually observed? (Not the wave function.)
+  \item Which actions are physically allowed: amplitudes, bandwidth, gate
+        set, connectivity?
+  \item How is the reward estimated, and what does one reward cost in shots?
+  \item What is the baseline: optimal control, a composite pulse, a
+        compiler, a decoder?
+  \item How will the transfer to the device be tested?
+  \item Which failure matters, and would the evaluation see it?
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Summary of week 9}
+\small
+\begin{itemize}
+  \item \textbf{Observations.} A simulator can supply a state vector.
+        A controller deployed on the device must work with available records.
+  \item \textbf{Circuits.} Breadth-first search supplies exact distances.
+        Final greedy policies found shortest circuits for all 19 sampled
+        targets up to distance three and missed all eight at distance ten.
+  \item \textbf{Pulses.} Two of twelve random starts reached an average
+        infidelity below $0.005$ with exact simulated rewards.
+  \item \textbf{Transfer.} A $5\%$ amplitude error raised the best pulse's
+        infidelity to $0.0092$. Fine-tuning reduced it to about $0.0022$
+        at $48\,000$ trials in the 100-update schedule.
+  \item \textbf{Decoding.} At $q=0.05$, lookup failed in $25.2\%$ of trials,
+        a two-report table in $12.6\%$ and the Bayesian filter in $10.7\%$.
+  \item \textbf{Evaluation.} State the information, trial budget and
+        reference used for each comparison.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Computer lab Friday March 19, and next week}
+\small
+\textbf{In the lab:} finalize project 1 (deadline March 31). For those who
+want to go further with the examples of today (\texttt{week9.ipynb}):
+\begin{itemize}
+  \item Exercise 1: add the change in target fidelity as a reward in
+        \texttt{circuits.py}. Does Q-learning now reach targets at distance
+        10? Is the fidelity a good guide along the shortest circuit?
+  \item Exercise 2: randomize the amplitude error as well as the detuning in
+        \texttt{pulses.py}, and give the pulse five segments. Compare with
+        CORPSE on the device.
+  \item Exercise 3: let the policy gradient also learn $\sigma$, and start
+        twelve runs from the plain pulse with a larger $\sigma$. How many
+        escape?
+  \item Exercise 4: train the decoder at $q=0.05$ and test it at $q=0.1$
+        and $q=0.02$. How does it compare with a filter which assumes the
+        wrong $q$?
+  \item Exercise 5: replace the window of the last two syndromes by the
+        three rounded filter marginals. Which correlations are lost?
+\end{itemize}
+\textbf{Reading:} Lecture 8 of the lecture slides; Bukov and Marquardt,
+\emph{Reinforcement Learning for Quantum Technology}, arXiv:2601.18953;
+Cummins, Llewellyn and Jones, Phys.\ Rev.\ A \textbf{67}, 042308 (2003).
+
+\medskip
+\textbf{Next week (Wednesday March 31, after the Easter break):} other
+applications of reinforcement learning, from partial differential equations
+and molecules to robots, and when a scientific problem is a
+reinforcement-learning problem at all.
+\end{frame}
+
+\end{document}

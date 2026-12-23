@@ -14,7 +14,7 @@ Three ways to act:
     psrl        posterior sampling: before every episode draw one complete
                 model from the posterior, solve it by dynamic programming
                 (week 2), and follow its optimal policy for the episode
-    mean        plan with the posterior mean of the model (no exploration)
+    mean        plan with the posterior mean of the model (no explicit exploration bonus)
     q-learning  the model-free method of week 4, epsilon-greedy
 
 Run:  python psrl.py     (prints the numbers quoted on the slides)
@@ -45,18 +45,25 @@ CANDIDATES = candidates()
 def model_from(weights):
     """Normalize weights [s, a, s'] to a model P, R.  Terminal states have
     no transitions, and the reward is the probability of reaching the goal."""
-    P = weights / weights.sum(axis=2, keepdims=True)
+    totals = weights.sum(axis=2, keepdims=True)
+    if np.any(totals[~TERMINAL] <= 0):
+        raise ValueError("each nonterminal transition row needs positive mass")
+    P = weights / np.where(totals > 0, totals, 1.)
     P[TERMINAL] = 0.0
     return P, P[:, :, GOAL].copy()
 
 
 def sample_model(counts, rng, prior=1.0):
     """One model from the Dirichlet posterior (normalized gamma variables)."""
+    if not np.isfinite(prior) or prior <= 0:
+        raise ValueError("prior must be a positive scalar")
     shape = (counts + prior) * CANDIDATES[:, None, :]
     return model_from(rng.gamma(np.where(shape > 0, shape, 1.0)) * (shape > 0))
 
 
 def mean_model(counts, prior=1.0):
+    if not np.isfinite(prior) or prior <= 0:
+        raise ValueError("prior must be a positive scalar")
     return model_from((counts + prior) * CANDIDATES[:, None, :])
 
 
@@ -66,7 +73,7 @@ def episode(policy, rng, counts=None):
     s = 0
     for t in range(HORIZON):
         a = policy[t, s]
-        s_next = min(int(np.searchsorted(CUMULATIVE[s, a], rng.random())), 15)
+        s_next = min(int(np.searchsorted(CUMULATIVE[s, a], rng.random(), side="right")), 15)
         if counts is not None:
             counts[s, a, s_next] += 1
         s = s_next
@@ -80,6 +87,8 @@ CUMULATIVE = np.cumsum(P_TRUE, axis=2)
 
 def run_model_based(method="psrl", episodes=1000, seed=0):
     """Success (0 or 1) of every episode, and the counts at the end."""
+    if method not in ("psrl", "mean"):
+        raise ValueError("method must be psrl or mean")
     rng = np.random.default_rng(seed)
     counts = np.zeros((16, 4, 16))
     success = np.zeros(episodes)
@@ -91,7 +100,12 @@ def run_model_based(method="psrl", episodes=1000, seed=0):
 
 
 def run_q_learning(episodes=1000, seed=0, alpha=0.1, epsilon=0.1):
-    """Tabular Q-learning (week 4) with epsilon-greedy actions, gamma = 1."""
+    """Stationary Q-learning with epsilon-greedy actions and gamma = 1.
+    Only terminal cells stop bootstrapping. The 100-step limit truncates
+    each rollout. The table has no clock, unlike the planning policies.
+    Returns successes during exploration, with epsilon held fixed."""
+    if not 0 <= epsilon <= 1 or not 0 < alpha <= 1:
+        raise ValueError("require 0 <= epsilon <= 1 and 0 < alpha <= 1")
     rng = np.random.default_rng(seed)
     Q = np.zeros((16, 4))
     success = np.zeros(episodes)
@@ -102,7 +116,7 @@ def run_q_learning(episodes=1000, seed=0, alpha=0.1, epsilon=0.1):
                 a = int(rng.integers(4))
             else:
                 a = int(rng.choice(np.flatnonzero(Q[s] == Q[s].max())))
-            s_next = min(int(np.searchsorted(CUMULATIVE[s, a], rng.random())), 15)
+            s_next = min(int(np.searchsorted(CUMULATIVE[s, a], rng.random(), side="right")), 15)
             reward = float(s_next == GOAL)
             target = reward + (0.0 if TERMINAL[s_next] else Q[s_next].max())
             Q[s, a] += alpha * (target - Q[s, a])
@@ -114,7 +128,7 @@ def run_q_learning(episodes=1000, seed=0, alpha=0.1, epsilon=0.1):
 
 
 def model_error(counts):
-    """Mean absolute error of the posterior-mean probabilities, for the
+    """Mean row L1 error of the posterior-mean probabilities, for the
     pairs (s, a) of the non-terminal states."""
     P, _ = mean_model(counts)
     return float(np.abs(P - P_TRUE)[~TERMINAL].sum(axis=2).mean())
@@ -125,7 +139,7 @@ if __name__ == "__main__":
     best = V[0, 0]
     print(f"Best probability of reaching the goal in {HORIZON} steps (known model): {best:.4f}")
     print("Share of successful episodes in episodes 1-100, 101-300, 301-1000, and")
-    print("the regret (best probability minus success, summed over 1000 episodes);")
+    print("the shortfall (best probability minus success, summed over 1000 episodes);")
     print("mean of 20 seeds, with the smallest and largest regret")
     for name, run in (("posterior sampling", lambda s: run_model_based("psrl", seed=s)[0]),
                       ("posterior mean", lambda s: run_model_based("mean", seed=s)[0]),

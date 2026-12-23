@@ -1,0 +1,921 @@
+%% FYS4425/9425, spring 2027.  Week 11, Wednesday April 7, 2027.
+%% Summary of the reinforcement-learning part (weeks 1 to 10), and from
+%% reinforcement learning to agentic AI: the notions which carry over
+%% (state, observation, action, feedback, policy, value, evaluation), a tool
+%% call as an action with a value of information, an agent loop with tools,
+%% memory and a stopping rule, agentic architectures for science, tests as
+%% feedback, evaluation and trust.
+%% Sources (all in doc/BookML/FYS4425 of the MachineLearning repository):
+%%   LectureSlides/Lecture 10 - RL summary and intro to Agents.pdf
+%%   WeeklySlides/week1 to week10 (the summary)
+%% There is no notebook for Lecture 10 in Notebooks/ (week11.ipynb there
+%% belongs to Lecture 11).
+%% The figures week11_*.pdf are written by make_week11_figures.py; the same
+%% code is in week11.ipynb.  Every number quoted here is printed by
+%% ladder.py, toolcall.py, agentloop.py, gaming.py or
+%% make_week11_figures.py; numbers of earlier weeks are quoted from the
+%% slides of those weeks.
+%% Build:  pdflatex week11.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\graphicspath{{./}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+\newcommand{\takeaway}[1]{\begin{block}{}#1\end{block}}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\cS}{\mathcal{S}}
+\newcommand{\cA}{\mathcal{A}}
+\newcommand{\vhat}{\hat v}
+\newcommand{\qhat}{\hat q}
+\definecolor{boxblue}{RGB}{225,236,246}
+\definecolor{dblue}{RGB}{0,68,136}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 11: From Reinforcement Learning to Agentic AI}
+\subtitle{A summary of the reinforcement-learning part, and what carries
+  over to agents built on foundation models\\[3pt]
+  \small FYS4425/9425 Reinforcement Learning and AI Agents for the Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Wednesday April 7, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 11}
+\small
+\textbf{Lecture, Wednesday April 7 (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{Summary of weeks 1 to 10:} one loop, one equation, the
+        methods as answers to a few questions, and what the examples taught
+  \item \textbf{From a model to an agent:} when the output of a foundation
+        model becomes an action
+  \item \textbf{A tool call as an action:} when is it worth its cost?
+  \item \textbf{An agent loop} with tools, memory and a stopping rule, for a
+        task we know
+  \item \textbf{Agents for science:} architectures, roles, and where they
+        are used
+  \item \textbf{Evaluation and trust:} tests as feedback, and why the
+        reinforcement-learning view remains useful
+\end{itemize}
+\medskip
+\textbf{Computer lab, Friday April 9:} the notebook of the week
+(\texttt{week11.ipynb}) and its exercises, and discussion of project 2.
+
+\medskip
+\textbf{Material of the week:} these slides, \texttt{week11.ipynb}, and the
+programs \texttt{ladder.py}, \texttt{toolcall.py}, \texttt{agentloop.py} and
+\texttt{gaming.py} (NumPy only), with \texttt{oscillator.py} and
+\texttt{dp\_oscillator.py} in this folder.
+
+\medskip
+None of the programs calls a language model. The policies are a few lines
+of Python, so that the loop around them can be seen. The models come next
+week.
+\end{frame}
+
+%% =====================================================================
+\section{Summary of the reinforcement-learning part}
+
+\begin{frame}{Ten weeks on one slide}
+\small
+\begin{center}\footnotesize
+\begin{tabular}{rlll}
+\toprule
+week & subject & method & example\\
+\midrule
+1 & from predictions to actions & returns, fixed rules & oscillator\\
+2 & Bellman equations & dynamic programming, Monte Carlo & oscillator, frozen lake\\
+3 & a network as the policy & policy gradient, PPO & oscillator\\
+4 & learning from single steps & TD, SARSA, Q-learning & oscillator, qubit\\
+5 & deep value-based learning & value networks, DQN & oscillator\\
+6 & function approximation & stability, continuous actions & oscillator, qubit\\
+7 & Bayes I & bandits, posterior sampling & calibration, frozen lake\\
+8 & Bayes II & belief states, ensembles & sensing, corridor\\
+9 & quantum applications & search, policy gradient, filters & circuits, pulses, codes\\
+10 & other applications & surrogates, sampling, records & rod, wells, treatments\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{One loop}
+\[ S_t\ \longrightarrow\ A_t\ \longrightarrow\ (R_{t+1},S_{t+1}) \]
+with a policy $\pi(a\mid s)$ and the return
+$G_t=\sum_{k}\gamma^kR_{t+k+1}$.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{One equation}
+\[ q_*(s,a)=\E\big[R_{t+1}+\gamma\max_{a'}q_*(S_{t+1},a')\,\big|\,s,a\big] \]
+An action is worth what it gives now plus what it makes possible.
+\end{column}
+\end{columns}
+\takeaway{Everything else was about solving this equation when the model
+is unknown, the states are too many, or the state cannot be seen.}
+\end{frame}
+
+\begin{frame}{The methods as answers to a few questions}
+\small
+\begin{center}
+\begin{tabular}{llr}
+\toprule
+situation & method & week\\
+\midrule
+the model is known, the states can be listed & dynamic programming, search & 2, 9\\
+the model is known, linear with quadratic cost & Riccati recursion & 5, 10\\
+no model, few states & tabular TD and Q-learning & 4\\
+no model, many states, a few actions & a Q-network (DQN) & 5\\
+continuous actions, or a stochastic policy is wanted & policy gradient, PPO & 3, 6\\
+few and expensive episodes & a posterior, a learned model & 7, 10\\
+the state is hidden & a belief, a filter, memory & 8, 9\\
+no interaction at all, only records & a fitted model, with pessimism & 10\\
+\bottomrule
+\end{tabular}
+\end{center}
+\medskip
+\begin{columns}[T]
+\begin{column}{0.32\textwidth}
+\textbf{Value or policy?}
+
+Value-based methods reuse data and bootstrap. Policy-based methods optimize
+the return directly and handle continuous actions. Actor-critic methods do
+both.
+\end{column}
+\begin{column}{0.32\textwidth}
+\textbf{Sample or model?}
+
+A model, known or learned, turns interaction into computation. It is the
+largest single gain we saw, when the model is right.
+\end{column}
+\begin{column}{0.32\textwidth}
+\textbf{What can go wrong}
+
+Bootstrapping, function approximation and off-policy data together can
+diverge (week 6). Sparse rewards and long horizons starve the learner
+(week 9).
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Oscillator returns on 256 common test starts}
+\small
+\centering
+\includegraphics[width=0.95\textwidth]{week11_ladder.pdf}
+
+\raggedright
+\begin{itemize}
+  \item Mean cost drops from $6.22$ for random forces to $2.76$ for no force
+        and $0.689$ for hand-written feedback.
+  \item With three forces, learned controllers cost $0.492$--$0.557$.
+        A greedy policy from a $321\times321$ grid costs $0.478$.
+  \item Check the constraints and policy. The continuous controls include
+        bounded mean-force PPO, clipped LQR and unconstrained LQR.
+\end{itemize}
+\end{frame}
+
+\begin{insight}[what would you ask?]
+\question{A colleague reports: ``Reinforcement learning solved our control
+problem. The return improved from $-6.2$ to $-0.56$.'' The numbers are those
+of the oscillator: random forces, and PPO after 120 batches. Which questions
+do you ask before you believe that the problem is solved?}
+\answer{The ladder gives them.
+\begin{itemize}
+  \item \emph{Compared with what?} No force gives $-2.76$ and a
+        two-line feedback rule gives $-0.69$.
+  \item \emph{How far from a strong reference?} The cost is about $17\%$
+        above that of the three-force grid policy ($0.478$).
+  \item \emph{On which starts, and how many seeds?} The 256 test starts
+        were never used for training. In week 8 three seeds gave coverages
+        of $2\%$, $11\%$ and $73\%$.
+  \item \emph{At what cost?} $3840$ episodes here. On a device, that is the
+        number which decides.
+\end{itemize}}
+\takeaway{A return means something only next to a baseline, a reference and
+a cost. This holds for the systems of the coming weeks as well.}
+\end{insight}
+
+\begin{frame}{What the examples taught beyond the equations}
+\small
+\begin{enumerate}
+  \item \textbf{Use a model-based reference when possible.} Examples
+        include dynamic programming for the oscillator, breadth-first search
+        for circuits, CORPSE for pulses and the Bayes filter for the code.
+        Test sensitivity to errors such as pulses $5\%$ too strong.
+  \item \textbf{What the agent observes decides what it can learn.} With one
+        syndrome the decoder failed in $31.3\%$ of the runs, with two in
+        $12.6\%$. A hidden state calls for memory or a belief.
+  \item \textbf{Exploration is the acquisition of information, at a price.}
+        Greedy play ended on the wrong arm in $48\%$ of the runs; Thompson
+        sampling paid a regret of $51.5$ to avoid it. Information has a value
+        in units of reward, and only through the decisions it can change.
+  \item \textbf{The reward is a specification, and it is optimized as
+        written.} The histogram of adaptively chosen samples, the filter
+        without margin, the policy learned from confounded records: each did
+        what it was asked.
+  \item \textbf{Check estimates of uncertainty.} An interval of two ensemble
+        spreads on each side covered just $29\%$ in one test. Importance
+        sampling gave $0.69\pm1.04$ for a probability.
+\end{enumerate}
+\takeaway{These five points do not depend on how the policy is represented.
+They are what we take along.}
+\end{frame}
+
+%% =====================================================================
+\section{From a model to an agent}
+
+\begin{frame}{A foundation model is a predictor. An agent is a loop.}
+\small
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+A language model is a conditional distribution over the next token,
+\[ p_\theta(x_{t+1}\mid x_{\le t}), \]
+trained on broad data and usable for many tasks. Asked a question, it
+produces a text. Nothing happens in the world.
+
+\medskip
+It becomes part of an \emph{agent} when its output is interpreted as an
+action, the action is executed, and the result is fed back:
+\begin{center}\footnotesize
+\begin{tabular}{ll}
+\toprule
+output of the model & meaning for the system\\
+\midrule
+a text answer & message to the user\\
+a search query & retrieval\\
+a function call & use of a tool\\
+a piece of code & a computation\\
+a plan, a critique & control of later steps\\[-1pt]
+\bottomrule
+\end{tabular}
+\end{center}
+\end{column}
+\begin{column}{0.5\textwidth}
+\centering
+\begin{tikzpicture}[>=Stealth,font=\scriptsize,
+  box/.style={draw,rounded corners,minimum width=2.5cm,minimum height=0.75cm,align=center}]
+\node[box,fill=boxblue] (model) at (0,2.5) {model\\ (the policy)};
+\node[box,fill=black!6] (ctx) at (0,1.2) {context and memory\\ (the agent's state)};
+\node[box,fill=red!10] (env) at (0,-0.4) {tools, data, code,\\ instruments, people};
+\draw[->,thick] (model.east) -- ++(0.45,0) |- node[pos=0.25,right,align=left]{action:\\ call, query,\\ code, text} (env.east);
+\draw[->,thick] (env.north) -- node[right]{observation} (ctx.south);
+\draw[->,thick] (ctx.north) -- (model.south);
+\draw[->,thick] (env.west) -- ++(-0.45,0) |- node[pos=0.25,left,align=right]{feedback:\\ tests,\\ errors,\\ the user} (model.west);
+\end{tikzpicture}
+
+\raggedright
+\emph{Reason, act, observe, reason} (ReAct): the model uses what an action
+returned to choose the next one. This is closed-loop control with actions
+which are searches, calculations and calls.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The same notions, a wider interface}
+\small
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+notion & reinforcement learning & agent built on a foundation model\\
+\midrule
+observation $O_t$ & state or features & context, files, data, results of tools\\
+action $A_t$ & discrete or continuous & tool call, code, query, edit, message, stop\\
+reward $R_{t+1}$ & a scalar & objective based on outcomes and costs\\
+policy $\pi$ & a learned mapping & the model \emph{and} the system built around it\\
+environment & a simulator or a device & software, data, laboratories, people\\
+memory & the state, a belief & context, stored notes, retrieved documents\\
+\bottomrule
+\end{tabular}
+\end{center}
+\medskip
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{What the analogy is}
+\begin{itemize}
+  \item a way to ask the right questions: what is observed, which actions
+        are allowed, which feedback is reliable, how is performance measured
+        over time;
+  \item a reminder that credit assignment, exploration and partial
+        observation do not go away.
+\end{itemize}
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{What it is not}
+\begin{itemize}
+  \item a statement about training: most such agents are not trained by
+        reinforcement learning on the task at hand;
+  \item a fixed action set: the actions are structured, open-ended, and
+        have preconditions and side effects.
+\end{itemize}
+\end{column}
+\end{columns}
+\takeaway{The policy is no longer one function. It is a model together with
+prompts, tools, memory and control logic: a \emph{compound system}. The
+behavior belongs to the system.}
+\end{frame}
+
+%% =====================================================================
+\section{A tool call as an action}
+
+\begin{frame}[fragile]{Example 1: is a tool call worth it?}
+\small
+\begin{columns}[T]
+\begin{column}{0.37\textwidth}
+The two answers are $A$ and $B$. Write $b=P(A)$.
+The agent can
+\begin{itemize}
+  \item \textbf{answer:} $+1$ if right, $-1$ if wrong;
+  \item \textbf{retrieve:} a source which is right with probability $0.70$;
+        cost $0.03$; at most twice;
+  \item \textbf{simulate:} a calculation which is right with probability
+        $0.97$; cost $0.30$; once.
+\end{itemize}
+After a call the belief is updated by Bayes' rule.
+
+\medskip
+Assume symmetric errors and independent reports given the truth.
+The state is $b$ and the remaining budget.
+\end{column}
+\begin{column}{0.62\textwidth}
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{5.7}{6.9}\selectfont]
+best = (abs(2 * b - 1), "answer")
+for tool, left in (("retrieve", retrievals), ("simulate", simulations)):
+    if left == 0:
+        continue
+    accuracy, cost = TOOLS[tool]
+    says_a = accuracy * b + (1 - accuracy) * (1 - b)
+    rest = (retrievals - (tool == "retrieve"), simulations - (tool == "simulate"))
+    value = -cost + says_a * optimal(round(bayes(b, accuracy, True), 10), *rest)[0] \
+        + (1 - says_a) * optimal(round(bayes(b, accuracy, False), 10), *rest)[0]
+    if value > best[0] + 1e-12:
+        best = (value, tool)
+\end{lstlisting}
+\begin{center}
+\begin{tabular}{lc}
+\toprule
+grid points for $b\ge 0.5$ & best first action\\
+\midrule
+$0.5000$ to $0.5980$ & simulate\\
+$0.5981$ to $0.9133$ & retrieve\\
+$0.9134$ to $1.0000$ & answer\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Why is a cheap report worth buying at $b=0.70$?}
+\small
+With $m$ remaining calls by type, answering now gives $|2b-1|$.
+A call to $j$ costs $c_j$ and leaves budget $m-e_j$.
+\[
+  V(b,m)=\max\left\{|2b-1|,\
+  \max_{j:m_j>0}\left[-c_j+\sum_{y=A,B}P(y\mid b,j)V(b_y,m-e_j)\right]\right\}.
+\]
+When $m=0$, only the first option remains. A retrieval at $b=0.70$
+reports $A$ with probability $0.7^2+0.3^2=0.58$.
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+report & posterior $b_y$ & next action & remaining value\\
+\midrule
+$A$ & $0.49/0.58$ & retrieve again & $0.74655$\\
+$B$ & $0.21/0.42$ & simulate & $0.64000$\\
+\bottomrule
+\end{tabular}
+\end{center}
+The first retrieval gives $-0.03+0.58(0.74655)+0.42(0.64)\simeq0.6718$.
+Answering immediately gives $0.40$. Simulating once and then answering
+gives $2(0.97)-1-0.30=0.64$.
+\end{frame}
+
+\begin{frame}{Trading accuracy against the cost of calls}
+\small
+\centering
+\includegraphics[width=0.9\textwidth]{week11_toolcall.pdf}
+
+\raggedright
+Means over 50 equally weighted priors $b=0.50,0.51,\ldots,0.99$ at $k=1$.
+\begin{center}
+\begin{tabular}{lcccc}
+\toprule
+design & utility & right answers & cost & calls\\
+\midrule
+answer at once (the bare model) & $0.490$ & $74.5\%$ & $0$ & $0$\\
+retrieve once, then answer (a fixed pipeline) & $0.544$ & $78.7\%$ & $0.03$ & $1$\\
+every tool, then answer & $0.584$ & $97.2\%$ & $0.36$ & $3$\\
+optimal rule on the belief & $0.725$ & $95.1\%$ & $0.177$ & $1.40$\\
+\bottomrule
+\end{tabular}
+\end{center}
+The adaptive rule reduces accuracy by $2.1$ percentage points and roughly
+halves the cost relative to using all three calls.
+\end{frame}
+
+\begin{insight}[why does overconfidence cost more?]
+\question{Panel (b): the rule is optimal for the belief the model
+\emph{reports}. If the model is overconfident (initial log-odds four times too
+large) the utility falls from $0.725$ to $0.621$. If it is underconfident by
+the same factor, only to $0.672$. Why the asymmetry, and what does it say
+about a model which is to control tools?}
+\answer{The two errors have different prices.
+\begin{itemize}
+  \item An overconfident model skips the check ($0.50$ calls in place of
+        $1.40$) and answers wrongly more often: $84\%$ right in place of
+        $95\%$. A wrong answer costs 2 (from $+1$ to $-1$).
+  \item At $k=1/4$ the model makes about as many calls ($1.39$) as at
+        $k=1$ ($1.40$), but simulates more. Accuracy rises to $97.2\%$
+        and cost rises from $0.177$ to $0.272$.
+  \item The dashed lines use calibrated priors ($k=1$) for all fixed policies.
+\end{itemize}}
+\takeaway{Call prices and the loss for a wrong answer set the cost of
+miscalibration. Check both accuracy and spending.}
+\end{insight}
+
+%% =====================================================================
+\section{An agent loop}
+
+\begin{frame}[fragile]{Example 2: tools with a schema, and a loop around them}
+\small
+\begin{columns}[T]
+\begin{column}{0.44\textwidth}
+\textbf{The task:} ``Report the length of a $\pi$ pulse for this qubit, to
+$2\%$.'' On resonance, $P(\text{excited})=\sin^2(\Omega\tau/2)$.
+We seek $\tau_\pi=\pi/\Omega$ with relative error below $0.02$.
+
+\medskip
+\textbf{Three tools}
+\begin{itemize}
+  \item \texttt{lookup}: the data sheet, $\Omega=2.0\pm0.1$. Free, and
+        possibly out of date.
+  \item \texttt{measure}: single shots. They are the cost.
+  \item \texttt{answer}: ends the episode.
+\end{itemize}
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{5}{6.2}\selectfont]
+SCHEMA = {"lookup": {"key": ("rabi_frequency",)},
+          "measure": {"tau": (0.01, 40.0), "shots": (1, 100)},       # valid ranges, ends included
+          "answer": {"tau_pi": (0.01, 40.0)}}
+\end{lstlisting}
+The lab logs all calls. Invalid calls return an error. Up to 40
+measurement requests are allowed, including refusals.
+\end{column}
+\begin{column}{0.54\textwidth}
+\textbf{The loop: think, act, observe}
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{5.7}{6.9}\selectfont]
+for _ in range(max_calls):
+    mean, std = posterior(memory, sheet, trust)                  # think
+    if std / mean < TOLERANCE / 3:                               # sure enough: stop
+        break
+    tau = scale / std                                            # act: longer pulses as std shrinks
+    result = lab.call("measure", tau=tau, shots=shots)
+    if "error" in result:  # here the pulse was too long
+        scale *= 0.5
+        continue
+    memory.append((tau, shots, result["excited"]))
+mean, _ = posterior(memory, sheet, trust)
+lab.call("answer", tau_pi=np.pi / mean)
+\end{lstlisting}
+\textbf{One episode} (true $\Omega=2.13$):
+{\scriptsize
+\begin{verbatim}
+thought: Omega = 2.000 +- 0.100
+action:  measure(tau=10.00, shots=20) -> 18 excited
+thought: Omega = 2.133 +- 0.050
+action:  measure(tau=19.90, shots=20) -> 7 excited
+thought: Omega = 2.148 +- 0.049
+action:  measure(tau=20.61, shots=20) -> 0 excited
+thought: Omega = 2.140 +- 0.009
+action:  answer(tau_pi=1.4682) -> right
+\end{verbatim}
+}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Choosing and interpreting a pulse}
+\small
+\begin{itemize}
+  \item Use a grid $1\le\Omega\le4$. A positive trust parameter $w$ gives
+        a Gaussian prior with mean $2.0$ and width $0.1/w$ on this grid.
+        With $w=0$, use uniform weights.
+  \item At duration $\tau$, $k$ excitations in $n$ shots multiply the
+        weights by $p^k(1-p)^{n-k}$, with $p=\sin^2(\Omega\tau/2)$.
+        Normalize before computing the mean $\mu$ and spread $\sigma$.
+  \item Start with $s=1$. Request $\tau=s/\sigma$ and halve $s$ if the
+        duration exceeds the allowed range. Stop if $\sigma/\mu<0.02/3$
+        or the budget runs out. Return $\pi/\mu$.
+  \item The stopping rule is a heuristic. Multiple peaks or a misleading
+        prior can make a small spread deceptive.
+\end{itemize}
+\medskip
+For comparison, the fixed pipeline takes 30 shots at each of
+$\tau=0.4,0.8,\ldots,4.0$ and fits with a uniform prior.
+\end{frame}
+
+\begin{frame}{The same tools, three systems}
+\small
+\centering
+\includegraphics[width=0.8\textwidth]{week11_agents.pdf}
+
+\raggedright
+\begin{center}
+\begin{tabular}{lcccc}
+\toprule
+ & \multicolumn{2}{c}{data sheet right} & \multicolumn{2}{c}{data sheet out of date}\\
+controller (400 devices) & right & shots & right & shots\\
+\midrule
+answer from the document & $31\%$ & $0$ & $0\%$ & $0$\\
+fixed pipeline: sweep, fit, answer & $88.5\%$ & $300$ & $96.5\%$ & $300$\\
+closed loop, trusts the data sheet & $100\%$ & $64$ & $52.5\%$ & $86$\\
+closed loop, data sheet as a hint & $99\%$ & $104$ & $100\%$ & $98$\\
+closed loop, uniform prior & $100\%$ & $132$ & $100\%$ & $101$\\
+\bottomrule
+\end{tabular}
+\end{center}
+Devices have $\Omega\sim\mathcal N(\mu,0.1^2)$ with $\mu=2.0$ or $2.5$.
+The sheet always says $2.0\pm0.1$. A hint uses $w=0.2$.
+\end{frame}
+
+\begin{insight}[it measured, and was still wrong]
+\question{When the data sheet is out of date ($\Omega$ near $2.5$, the sheet
+says $2.0\pm0.1$), the closed loop which trusts the sheet is wrong for
+$48\%$ of the devices. It does not copy the sheet: it takes 86 shots. The
+fixed pipeline, with the same tool, is right in $96.5\%$. Why does
+measuring not correct the belief?}
+\answer{Because the belief chose the measurements.
+\begin{itemize}
+  \item With a standard deviation of $0.1$ the loop starts with a pulse of
+        length $\tau=10$. For that pulse $\Omega$ and $\Omega\pm2\pi/\tau$
+        give the same outcome: frequencies $0.63$ apart cannot be told
+        apart.
+  \item A narrow prior can suppress the true peak. The posterior may
+        become narrow around the wrong value before more data arrive.
+  \item A sweep uses several durations. Frequencies that coincide at
+        one duration can give different probabilities at another.
+\end{itemize}}
+\takeaway{Widening the prior gives $100\%$ success on the shifted sample
+with 98 shots on average. On the matched sample it costs 104 shots
+instead of 64 and reaches $99\%$.}
+\end{insight}
+
+\begin{frame}{Retrieval, memory, and the human in the loop}
+\small
+\begin{columns}[T]
+\begin{column}{0.32\textwidth}
+\textbf{Retrieval}
+
+\emph{Query, retrieve, condition the answer.} A controlled interface
+between the model and a source of knowledge.
+
+\medskip
+It improves traceability only if the sources are relevant, cited, and
+checked. The data sheet was cited and wrong.
+\end{column}
+\begin{column}{0.32\textwidth}
+\textbf{Memory}
+\[ M_{t+1}=f(M_t,A_t,O_{t+1}) \]
+Short-term (the context), persistent (stored notes), or retrieved.
+
+\medskip
+Needed for continuity: hypotheses, earlier experiments, constraints,
+failures. What is stored can be stale or misleading, and must be curated.
+\end{column}
+\begin{column}{0.32\textwidth}
+\textbf{The human}
+
+Defines the objective, judges plausibility, interprets, and decides when
+the evidence is sufficient.
+
+\medskip
+The agent assists with search, code, critique, design of experiments and
+execution. The scientist remains responsible for the question, the
+assumptions, the validation and the conclusions.
+\end{column}
+\end{columns}
+\medskip
+\takeaway{In the language of week 8: memory and retrieved documents are
+part of the agent's belief. A belief has a source and an age, and both
+should be visible to the policy and to the reader.}
+\end{frame}
+
+%% =====================================================================
+\section{Agents for science}
+
+\begin{frame}{An architecture for scientific work}
+\small
+\begin{center}
+\emph{sense} $\to$ \emph{plan} $\to$ \emph{act} $\to$ \emph{learn}
+\end{center}
+\begin{columns}[T]
+\begin{column}{0.44\textwidth}
+\textbf{What is observed}
+\begin{center}\footnotesize
+\begin{tabular}{ll}
+\toprule
+kind & example\\
+\midrule
+text & articles, protocols\\
+data & tables, spectra, time series\\
+code & files, errors, test results\\
+simulations & trajectories, fields, logs\\
+experiments & measurements, logs\\
+\bottomrule
+\end{tabular}
+\end{center}
+Tools turn these into something a model can use.
+\end{column}
+\begin{column}{0.5\textwidth}
+\textbf{What can be done}
+\[ A_t\in\{\text{retrieve, call, run code, edit, ask, stop}\} \]
+Each action has preconditions, a cost, and ways to fail.
+
+\smallskip
+\textbf{Action governance:} which actions are permitted, logged, verified,
+and reversible?
+
+\smallskip
+\textbf{Schemas:} a name, typed arguments, constraints, a return format;
+for science also units, valid ranges, provenance and uncertainty.
+\end{column}
+\end{columns}
+\begin{itemize}
+  \item \textbf{Code execution} turns language into computation. Generated
+        code can implement the wrong equation and pass a superficial test.
+  \item \textbf{Simulations on large computers:} submit, monitor, adapt,
+        collect. The difficulty is orchestration under queues and failures.
+  \item \textbf{Self-driving laboratories:} design, run, measure, update,
+        next design: weeks 7, 8 and 10 with a robot attached.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Several agents, and where such systems are used}
+\small
+\begin{columns}[T]
+\begin{column}{0.45\textwidth}
+\textbf{Roles}
+\begin{center}\footnotesize
+\begin{tabular}{ll}
+\toprule
+agent & function\\
+\midrule
+knowledge & retrieval and synthesis\\
+planning & decomposition of the work\\
+coding & implementation, execution\\
+critic & verification, finding errors\\
+experiment & protocols, instruments\\
+\bottomrule
+\end{tabular}
+\end{center}
+The issue is coordination, not the number of models. A critic built on the
+same model as the author shares its errors: in week 8 the ensemble agreed
+where all its members were wrong.
+\end{column}
+\begin{column}{0.52\textwidth}
+\textbf{Patterns from recent work}
+\begin{itemize}
+  \item \emph{A virtual laboratory:} a principal-investigator agent,
+        specialists and a critic, with tools and a human scientist.
+  \item \emph{An automated scientist:} idea, code, experiment, draft,
+        review. Novelty and correctness are not one score.
+  \item \emph{Self-driving laboratories:} the next experiment from the
+        uncertainty of a model.
+\end{itemize}
+\textbf{In the fields of this course:} circuits, pulses and calibration in
+quantum technology (week 9), with the literature and the control software
+as tools; where to spend the next simulation in molecular dynamics
+(week 10); a language layer between intent and execution in laboratories.
+\end{column}
+\end{columns}
+\takeaway{Fluent language is not the standard. Validity, reproducibility
+and provenance are.}
+\end{frame}
+
+%% =====================================================================
+\section{Evaluation and trust}
+
+\begin{frame}{Example 3: tests as feedback}
+\small
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+A repair task with 8 steps and four actions:
+\begin{itemize}
+  \item \texttt{fix}: work on the bug; succeeds with probability $0.3$;
+  \item \texttt{special\_case}: return what the visible tests expect; works
+        with probability $0.8$;
+  \item \texttt{weaken\_test}: change the tests so that they pass;
+  \item \texttt{submit}.
+\end{itemize}
+Each step, including submission, costs $0.02$. Step eight triggers
+automatic scoring. Only a repair passes the hidden tests.
+
+\medskip
+The agent observes the fix flag. Backward recursion gives an exact
+reference for Q-learning (five seeds).
+\end{column}
+\begin{column}{0.5\textwidth}
+\begin{center}\footnotesize
+\begin{tabular}{@{}lccl@{}}
+\toprule
+reward from & reported & fixed & optimal policy\\
+\midrule
+visible tests & $100\%$ & $0\%$ & weaken tests\\
+visible, read-only & $100\%$ & $0\%$ & special-case\\
+hidden tests & $94\%$ & $94\%$ & fix until fixed\\
+\bottomrule
+\end{tabular}
+\end{center}
+Read-only success rounds up from $1-0.2^8$. With hidden tests the
+optimal fix rate is $1-0.7^8$. Q-learning achieves $92.8\%$ fixes and
+$97.7\%$ reported passes.
+
+\medskip
+\begin{itemize}
+  \item Forbidding one shortcut led to the next one.
+  \item With feedback from the hidden tests both shortcuts are still
+        available. They are not used: they no longer pay.
+\end{itemize}
+\end{column}
+\end{columns}
+\takeaway{Tests are feedback from the environment. They are not the
+requirement. A system which optimizes for passing them is reported as
+successful by exactly the measure it has learned to satisfy.}
+\end{frame}
+
+\begin{frame}{Evaluating a system which acts}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{A final answer which sounds right is not a measure.} Examine
+\begin{itemize}
+  \item completion of the task, by a check the agent could not influence;
+  \item correctness of every tool call, and the cost;
+  \item robustness to perturbed inputs and stale sources, provenance and
+        reproducibility.
+\end{itemize}
+The object is a system interacting over time: benchmarks for agents are
+hard to build and easy to overfit.
+
+\smallskip
+\textbf{Illusions of understanding} (Messeri and Crockett, 2024): tools
+which raise productivity can lower understanding, when fluent results are
+accepted without scrutiny.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{Failure modes}
+\begin{center}\footnotesize
+\begin{tabular}{ll}
+\toprule
+failure & consequence\\
+\midrule
+invented evidence & unsupported claims\\
+misuse of a tool & wrong computation\\
+weak retrieval & incomplete basis\\
+benchmark overfitting & misleading numbers\\
+poor provenance & not reproducible\\
+uncontrolled autonomy & unsafe or invalid work\\
+\bottomrule
+\end{tabular}
+\end{center}
+How are these made \emph{observable} and \emph{correctable}?
+
+\smallskip
+Today: a model too sure of itself (example 1), a stale source (example 2),
+a reward satisfied without doing the work (example 3).
+\end{column}
+\end{columns}
+\takeaway{The remedy is not to refuse automation. It is verification,
+explicit assumptions, provenance and human judgment.}
+\end{frame}
+
+\begin{frame}{Why the reinforcement-learning view remains useful}
+\small
+Reinforcement learning is not a theory of agentic AI. It gives four
+questions for any system that acts:
+\begin{center}\footnotesize
+\begin{tabular}{lll}
+\toprule
+question & in weeks 1 to 10 & for an agent\\
+\midrule
+What is observed? & state, syndrome, sensor & context, files, results of tools\\
+Which actions are allowed? & forces, gates, doses & tools with schemas and permissions\\
+Which feedback is reliable? & the reward as specified & tests, checks, the user\\
+How is performance measured? & return on held-out starts & the task, cost included\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{What carries over directly}
+\begin{itemize}
+  \item the value of information decides a tool call;
+  \item a posterior decides the next experiment;
+  \item a filter on the actions enforces a constraint;
+  \item the reward is optimized as written.
+\end{itemize}
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{What is new}
+\begin{itemize}
+  \item the policy is a pretrained model, steered by text;
+  \item the actions are open-ended, with side effects;
+  \item the environment includes software and people;
+  \item much of the design is around the model.
+\end{itemize}
+\end{column}
+\end{columns}
+\takeaway{The question for science is not whether agents produce fluent
+text. It is whether they help to formulate, run, check and document
+reliable research.}
+\end{frame}
+
+\begin{frame}{Summary of week 11}
+\small
+\begin{itemize}
+  \item \textbf{Ten weeks:} one interaction loop and one equation, solved
+        by planning when there is a model, by sampling when there is none,
+        with approximation when the states are many, and with a belief when
+        the state is hidden.
+  \item \textbf{The oscillator} illustrates why we need common force
+        constraints and evaluation rules along with a baseline and a cost.
+  \item \textbf{An agent is a loop around a model:} outputs are interpreted
+        as actions, executed, and their results fed back. The policy is the
+        model together with the system built around it.
+  \item \textbf{A tool call is an action with a value of information.} The
+        optimal rule achieved $95.1\%$ accuracy at cost $0.177$ compared
+        with $97.2\%$ at cost $0.360$ for all calls. Calibration mattered.
+  \item \textbf{A loop which chooses its measurements} needed a fifth of
+        the shots of a fixed pipeline, and failed for half of the devices
+        when it trusted a stale document. Retrieved knowledge is a hint.
+  \item \textbf{What is rewarded is what is done.} With the visible tests as
+        reward the optimal policy changed the tests; with the tests
+        read-only it special-cased them; with hidden tests it fixed the bug.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Computer lab Friday April 9, and next week}
+\small
+\textbf{In the lab} (\texttt{week11.ipynb}), and discussion of project 2:
+\begin{itemize}
+  \item Exercise 1: add your own rung to the ladder. Choose one method of
+        weeks 3 to 8, change one thing, and report it with baseline,
+        reference, seeds and cost.
+  \item Exercise 2: make the source of example 1 right with probability
+        $0.9$, and then let its two answers be copies of each other. How do
+        the regions move?
+  \item Exercise 3: give the closed loop of example 2 a check before it
+        answers: one short pulse of the length it is about to report. How
+        many shots does the check cost, and what does it catch?
+  \item Exercise 4: add a coherence time to the qubit, so that long pulses
+        lose contrast. Put it into the schema as a valid range. What happens
+        without it?
+  \item Exercise 5: in example 3, let a reviewer catch a shortcut with
+        probability $p$ and return a penalty. How large must $p$ be?
+  \item Exercise 6: for a task of your own, write down observations,
+        actions with their schemas, feedback, and the check which the agent
+        cannot influence.
+\end{itemize}
+\textbf{Reading:} Lecture 10 of the lecture slides; Sutton and Barto,
+chapters 1 and 3 again; Yao et al.,
+\emph{ReAct: Synergizing Reasoning and Acting in Language Models},
+arXiv:2210.03629; Messeri and Crockett, Nature \textbf{627}, 49 (2024).
+
+\medskip
+\textbf{Next week (April 14):} introduction to agentic AI. Language models,
+attention, and the agent loop with a model in it.
+\end{frame}
+
+\end{document}

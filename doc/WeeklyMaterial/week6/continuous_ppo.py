@@ -32,11 +32,13 @@ F_MAX = 2.0                                    # the force is limited to [-2, 2]
 
 
 class GaussianActorCritic(nn.Module):
-    """Shared features; the mean of the force (actor), one value (critic),
+    """Shared features; the mean of the raw Gaussian (actor), one value (critic),
     and the logarithm of the standard deviation as a free parameter."""
 
     def __init__(self, hidden=32, sigma=1.0):
         super().__init__()
+        if not np.isfinite(sigma) or sigma <= 0:
+            raise ValueError("sigma must be finite and positive")
         self.features = nn.Sequential(nn.Linear(3, hidden), nn.Tanh(),
                                       nn.Linear(hidden, hidden), nn.Tanh())
         self.actor = nn.Linear(hidden, 1)
@@ -46,7 +48,7 @@ class GaussianActorCritic(nn.Module):
             if isinstance(layer, nn.Linear):
                 nn.init.orthogonal_(layer.weight, gain=np.sqrt(2))
                 nn.init.zeros_(layer.bias)
-        nn.init.orthogonal_(self.actor.weight, gain=0.01)    # start: mean force 0
+        nn.init.orthogonal_(self.actor.weight, gain=0.01)    # start: mean near zero
         nn.init.zeros_(self.actor.bias)
         nn.init.orthogonal_(self.critic.weight, gain=1.0)
         nn.init.zeros_(self.critic.bias)
@@ -116,7 +118,8 @@ def ppo_update_gaussian(model, optimizer, batch, config):
 
 @torch.no_grad()
 def evaluate_gaussian(model, bank, greedy=True, seed=9001, trace=False):
-    """Mean return on the starts in `bank`; greedy: the mean force is applied."""
+    """Mean return on the starts in `bank`; greedy: apply the Gaussian mean.
+    With sampling, clipping generally changes the mean applied force."""
     x, v = bank[:, 0].astype(np.float32), bank[:, 1].astype(np.float32)
     total = np.zeros(len(bank))
     xs, vs, fs = [x.copy()], [v.copy()], []
@@ -182,8 +185,8 @@ def optimum_with_forces(n_forces, bank, grid=None):
     """Dynamic programming (week 2) for a controller which may choose among
     n_forces equally spaced forces in [-2, 2]: the backward recursion on a
     grid, and then the greedy policy simulated from the starts in `bank`.
-    n_forces = 3 is the problem of weeks 1 to 5; many forces approach the
-    continuous problem."""
+    The result estimates the return of this grid DP policy. Even a fine
+    force mesh leaves state interpolation error."""
     grid = grid or Grid()
     forces = np.linspace(-F_MAX, F_MAX, n_forces)
 

@@ -51,8 +51,8 @@ def action_values(grid, V_next, x, v):
 def optimal_values(grid, horizon=HORIZON):
     """Backward recursion of the Bellman optimality equation.
 
-    Returns V of shape [H+1, n, n]; V[t] is the best return obtainable from
-    decision t on, and V[H] = 0.
+    Returns V of shape [H+1, n, n]; V[t] estimates the optimal return from
+    decision t on by interpolating continuation values, and V[H] = 0.
     """
     V = np.zeros((horizon + 1, grid.n, grid.n))
     for t in range(horizon - 1, -1, -1):
@@ -151,7 +151,7 @@ if __name__ == "__main__":
     for name, policy in POLICIES.items():
         e = evaluate(policy, bank)
         print(f"  {name:20s} {e['mean_return']:.3f}")
-    print("Action values Q_0((1, 0), a) with optimal continuation:")
+    print("Action values Q_0((1, 0), a) with interpolated continuation values:")
     q = action_values(grid, V[1], np.array([1.0]), np.array([0.0]))[0]
     for f, qa in zip(FORCES, q):
         print(f"  f = {f:+.0f}:  {qa:.4f}")
@@ -161,7 +161,7 @@ if __name__ == "__main__":
     print("Uniform random policy: mean of V_0 on the test starts",
           round(grid.interpolate(Vr[0], bank[:, 0], bank[:, 1]).mean(), 4),
           " at (1, 0):", round(float(grid.interpolate(Vr[0], 1.0, 0.0)), 4))
-    print("Optimal: V_0(1, 0) =", round(float(grid.interpolate(V[0], 1.0, 0.0)), 4))
+    print("Grid estimate: V_0(1, 0) =", round(float(grid.interpolate(V[0], 1.0, 0.0)), 4))
     P, c = random_policy_value()
     print("  exact (quadratic form): at (1, 0):", round(-(P[0, 0] + c), 4),
           " mean on the test starts:",

@@ -45,7 +45,7 @@ def figure_architectures(rates, table, save=None):
     axes[1].set_ylim(0, 104)
     axes[1].set_xlabel("cost of execution (tool calls + 0.5 x decisions)")
     axes[1].set_ylabel("samples right and reported right (%)")
-    axes[1].set_title("(b) the frontier of cost and quality", fontsize=9)
+    axes[1].set_title("(b) execution cost and success", fontsize=9)
     axes[1].legend(frameon=False, fontsize=7.5, loc="lower right")
     fig.tight_layout()
     if save:
@@ -60,7 +60,7 @@ def figure_harness(results, rates, full, bare, save=None):
     fig, axes = plt.subplots(1, 2, figsize=(10.0, 3.1), gridspec_kw={"width_ratios": [1.25, 1]})
     names = list(results)[::-1]
     left = np.zeros(len(names))
-    for column, color, label in ((0, GREEN, "right"), (3, "#BBBBBB", "stopped, sample intact"),
+    for column, color, label in ((0, GREEN, "right"), (3, "#BBBBBB", "stopped without overshoot"),
                                  (2, YELLOW, "stopped after an overshoot"), (1, RED, "false completion")):
         width = np.array([100 * results[n][column] for n in names])
         axes[0].barh(names, width, left=left, color=color, label=label, height=0.72)
@@ -77,7 +77,7 @@ def figure_harness(results, rates, full, bare, save=None):
                  label="bare loop: false completion")
     axes[1].set_ylim(0, 138)
     axes[1].set_yticks([0, 20, 40, 60, 80, 100])
-    axes[1].set_xlabel("decisions of the model with a slip (%)")
+    axes[1].set_xlabel("configured slip probability (%)")
     axes[1].set_ylabel("benches (%)")
     axes[1].set_title("(b) what the slips of the model cost", fontsize=9)
     axes[1].legend(frameon=False, fontsize=7.5, loc="upper center", ncol=2)
@@ -92,26 +92,26 @@ def figure_team(sizes, ledger, free, chain, total, save=None):
     """(a) the speedup of a team; (b) what a missing ledger costs."""
     fig, axes = plt.subplots(1, 2, figsize=(10.0, 3.1))
     axes[0].plot(sizes, [bound(n, total) for n in sizes], color="k", lw=1.0, ls="--",
-                 label="bound: the supervisor alone, the workers alone")
+                 label="ideal overlap bound (ledger)")
     axes[0].plot(sizes, total / ledger[:, 0], color=BLUE, marker="s", ms=3.5, lw=1.4, label="independent vials, a ledger")
     axes[0].plot(sizes, total / free[:, 0], color=RED, marker="^", ms=3.5, lw=1.4, label="independent vials, no ledger")
     axes[0].plot(sizes, total / chain[:, 0], color=GREY, marker="o", ms=3.5, lw=1.4, label="a chain of vials")
     axes[0].set_xlabel("workers")
-    axes[0].set_ylabel("speedup against one agent")
-    axes[0].set_ylim(0, 7.4)
+    axes[0].set_ylabel("serial work / elapsed ticks")
+    axes[0].set_ylim(0, 9)
     axes[0].set_title("(a) time", fontsize=9)
     axes[0].legend(frameon=False, fontsize=7.5, loc="upper left", ncol=2)
     axes[1].plot(sizes, ledger[:, 1], color=BLUE, marker="s", ms=3.5, lw=1.4, label="actions, a ledger")
     axes[1].plot(sizes, free[:, 1], color=RED, marker="^", ms=3.5, lw=1.4, label="actions, no ledger")
-    axes[1].set_ylim(0, 320)
+    axes[1].set_ylim(0, 270)
     axes[1].set_xlabel("workers")
     axes[1].set_ylabel("actions for a batch of 12 vials")
     twin = axes[1].twinx()
-    twin.bar(sizes, free[:, 5], width=0.5, color=YELLOW, alpha=0.8)
-    twin.set_ylim(0, 6)
+    twin.bar(sizes, free[:, 5], width=0.5, color=YELLOW, alpha=0.45)
+    twin.set_ylim(0, 12)
     twin.set_ylabel("vials with an overshoot (of 12)", color="#AA8800")
     twin.spines["right"].set_visible(True)
-    axes[1].plot([], [], color=YELLOW, alpha=0.8, lw=5, label="overshoots, no ledger (right)")
+    axes[1].plot([], [], color=YELLOW, alpha=0.45, lw=5, label="overshoots, no ledger (right)")
     axes[1].set_title("(b) work and damage", fontsize=9)
     axes[1].legend(frameon=False, fontsize=7.5, loc="upper left")
     fig.tight_layout()
@@ -130,7 +130,7 @@ if __name__ == "__main__":
     figure_architectures(rates, table, "week14_architectures.pdf")
     print("\n".join(show_episode(offset=True, flaky=True)))
     results = {name: run_variant(options) for name, options in VARIANTS.items()}
-    print("Harnesses: right, false completion, stopped after overshoot, stopped intact, any overshoot (%), calls")
+    print("Harnesses: right, false completion, stopped after overshoot, stopped without overshoot, any overshoot (%), calls")
     for name, r in results.items():
         print(f"  {name:20s} " + "  ".join(f"{100 * v:5.1f}" for v in r[:5]) + f"  {r[5]:5.1f}")
     slip_rates = (0.0, 0.02, 0.05, 0.1, 0.2)

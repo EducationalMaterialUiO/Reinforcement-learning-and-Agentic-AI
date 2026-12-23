@@ -9,7 +9,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 from rlhf import BETAS, collect_preferences, experiment, fit_reward_model, fine_tune, make_language, pretrain, show
-from scientist import DEADLINE, SENSOR_NOISE, TOLERANCE, Scientist, plan_open_loop, replan, simulate
+from scientist import DEADLINE, DT, SENSOR_NOISE, TOLERANCE, Scientist, plan_open_loop, replan, simulate
 
 BLUE, RED, YELLOW, GREY, GREEN = "#004488", "#BB5566", "#DDAA33", "#777777", "#228833"
 plt.rcParams.update({"font.size": 9, "axes.spines.top": False,
@@ -54,7 +54,7 @@ def figure_rlhf(histories, table, before, oracle, save=None):
 # ------------------------------------------------------------ 2. the scientific agent
 def late_radius(candidate, damping, noise=0.0, seed=1):
     """The largest radius of any start from the deadline on."""
-    return simulate(candidate, damping, noise, seed)[0][int(round(DEADLINE / 0.1)) - 1:].max()
+    return simulate(candidate, damping, noise, seed)[0][int(round(DEADLINE / DT)) - 1:].max()
 
 
 def figure_agents(scientist, save=None):
@@ -65,14 +65,18 @@ def figure_agents(scientist, save=None):
     for number, c in enumerate(scientist.record, 1):
         passed = sum(v[0] for v in c.verdicts.values())
         at, effort = c.verdicts["nominal"][1], c.verdicts["nominal"][2]
-        at += 0.16 * sum(abs(at - a) < 0.05 and abs(effort - e) < 0.05 for a, e in seen)     # side by side if equal
+        # Keep the data coordinate exact and displace only coincident labels.
+        shift = 14 * sum(abs(at - a) < 0.05 and abs(effort - e) < 0.05 for a, e in seen)
         seen.append((c.verdicts["nominal"][1], effort))
-        axes[0].plot(at, effort, "o", ms=13, color=GREEN if passed == 3 else YELLOW, alpha=0.9)
-        axes[0].text(at, effort, str(number), ha="center", va="center", fontsize=8, fontweight="bold",
-                     color="w" if passed == 3 else "k")
+        axes[0].annotate(str(number), xy=(at, effort), xytext=(shift, 0),
+                         textcoords="offset points", ha="center", va="center",
+                         fontsize=8, fontweight="bold", color="w" if passed == 3 else "k",
+                         bbox=dict(boxstyle="circle,pad=0.33", edgecolor="none",
+                                   facecolor=GREEN if passed == 3 else YELLOW),
+                         arrowprops=dict(arrowstyle="-", lw=0.6) if shift else None)
     axes[0].axvline(DEADLINE, color="k", lw=0.8, ls=":")
-    axes[0].axhline(scientist.bound, color=GREY, lw=0.8, ls="--")
-    axes[0].text(2.25, scientist.bound + 0.06, "least possible effort", fontsize=7.5, color=GREY)
+    axes[0].axhline(scientist.benchmark, color=GREY, lw=0.8, ls="--")
+    axes[0].text(2.25, scientist.benchmark + 0.06, "exact-arrival reference", fontsize=7.5, color=GREY)
     for color, label in ((GREEN, "passes all three checks"), (YELLOW, "fails one or two")):
         axes[0].plot([], [], "o", color=color, ms=7, label=label)
     axes[0].set_xlim(2.0, 5.5)
@@ -93,9 +97,12 @@ def figure_agents(scientist, save=None):
                      marker="D", ms=3, label="recommended, sensor noise 0.01")
     axes[1].axhline(TOLERANCE, color="k", lw=0.8, ls=":")
     axes[1].text(0.25, TOLERANCE * 1.15, "tolerance", fontsize=7.5, ha="right")
-    axes[1].set_ylim(1e-4, 30)
+    # The two nominal radii are at roundoff. Show zero on the axis.
+    axes[1].set_yscale("symlog", linthresh=1e-4)
+    axes[1].set_ylim(-1.5e-5, 30)
+    axes[1].set_xticks(dampings[::2])
     axes[1].set_xlabel("true damping (the designs assume 0.15)")
-    axes[1].set_ylabel("largest radius after the deadline")
+    axes[1].set_ylabel("largest radius from the deadline")
     axes[1].set_title("(b) what the model does not know, and what the sensors add", fontsize=9)
     axes[1].legend(frameon=False, fontsize=7.5, loc="upper center", ncol=2)
     fig.tight_layout()

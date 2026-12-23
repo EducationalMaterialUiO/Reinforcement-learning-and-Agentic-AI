@@ -99,7 +99,8 @@ def experiment_pulses(starts=12, updates=600):
     for s in range(starts):
         mu, history = train_pulse("randomized", updates, start=random_start(s), seed=s)
         pulses.append(mu)
-        curves.append([infidelity(m) for m in history[::10]])
+        curves.append([infidelity(random_start(s))] +
+                      [infidelity(m) for m in history[9::10]])
     return np.array(pulses), np.array(curves)
 
 
@@ -123,7 +124,7 @@ def figure_pulses(pulses, curves, best=None, save=None):
     curves_b = [("plain pulse", PLAIN, RED, "-"), ("CORPSE", CORPSE, GREEN, "-"),
                 ("learned", learned, BLUE, "-")]
     if best is not None:
-        curves_b.append(("direct optimum", best, GREY, "--"))
+        curves_b.append(("direct search", best, GREY, "--"))
     for name, pulse, color, ls in curves_b:
         axes[1].semilogy(delta, 1 - gate_fidelity(pulse, delta)[0] + 1e-9, color=color, lw=1.4, ls=ls,
                          label=name)
@@ -192,7 +193,7 @@ def experiment_qec(rounds=(5, 10, 20, 30, 50, 80), q=0.05, runs=100_000):
     """Failure rates (percent) against the syndrome error and against the
     number of rounds, for the five decoders."""
     decoders = ("none", "lookup", "repeat", "filter", "learned")
-    by_noise = {d: table_row(d) for d in decoders}
+    by_noise = {d: table_row(d, runs=runs) for d in decoders}
     table = train_decoder(2, q=q)
     by_rounds = {d: [100 * run_decoder(d, q=q, rounds=r, runs=runs, table=table)[0] for r in rounds]
                  for d in decoders}

@@ -8,7 +8,7 @@ linear-quadratic solution); those which need a trained network are quoted
 from the week in which they were obtained.
 
 Run:  python ladder.py     (prints the ladder; needs oscillator.py and
-                            dp_oscillator.py of week 5)
+                            dp_oscillator.py in this directory)
 """
 import numpy as np
 
@@ -16,13 +16,13 @@ from oscillator import TEST_BANK_SEED, POLICIES, initial_bank, evaluate
 from dp_oscillator import Grid, optimal_values, greedy_policy, lqr
 
 # (name, mean return, week, kind) of the results which came from training
-RECORDED = [("PPO, 120 batches", -0.557, 3, "learned"),
+RECORDED = [("PPO, sampled, 120 batches", -0.557, 3, "learned"),
             ("Q-learning, table of 21 x 21 states", -0.508, 4, "learned"),
-            ("DQN, 120 batches", -0.498, 5, "learned"),
-            ("ensemble of 5 Q-networks, 600 batches", -0.498, 8, "learned"),
-            ("PPO, 600 batches", -0.492, 3, "learned"),
-            ("PPO, continuous force", -0.459, 6, "learned"),
-            ("optimum, continuous bounded force", -0.456, 6, "reference")]
+            ("DQN, greedy, 120 batches", -0.498, 5, "learned"),
+            ("5 networks, greedy, 600 batches", -0.498, 8, "learned"),
+            ("PPO, sampled, 600 batches", -0.492, 3, "learned"),
+            ("PPO, mean force, 600 batches", -0.459, 6, "learned"),
+            ("clipped LQR, bounded force", -0.456, 6, "reference")]
 
 
 def ladder(n=321):
@@ -36,9 +36,9 @@ def ladder(n=321):
         rungs.append((names[name], evaluate(policy, bank)["mean_return"], 1, "rule"))
     grid = Grid(n)
     best = evaluate(greedy_policy(grid, optimal_values(grid)), bank)["mean_return"]
-    rungs.append(("optimum, three forces (dynamic programming)", best, 2, "reference"))
+    rungs.append(("three forces, grid policy", best, 2, "reference"))
     P0 = lqr()[1]
-    rungs.append(("optimum, any force (linear-quadratic)", -np.einsum("ni,ij,nj->n", bank, P0, bank).mean(),
+    rungs.append(("unconstrained LQR", -np.einsum("ni,ij,nj->n", bank, P0, bank).mean(),
                   5, "reference"))
     return sorted(rungs, key=lambda r: r[1])
 

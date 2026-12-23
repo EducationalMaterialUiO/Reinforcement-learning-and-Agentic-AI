@@ -1,0 +1,966 @@
+%% FYS4425/9425, spring 2027.  Week 6, Wednesday February 24, 2027.
+%% Function approximation in reinforcement learning: linear methods and
+%% their limits (best fit, Monte Carlo, the TD fixed point), when
+%% bootstrapping diverges (the deadly triad), Gaussian policies for a
+%% continuous force, and quantum state preparation with a policy network.
+%% Sources (all in doc/BookML/FYS4425 of the MachineLearning repository):
+%%   LectureSlides/Lecture 5 - Function Approximation.pdf
+%%   Notebooks/week5.ipynb  (feature maps, semi-gradient TD, qubit policy)
+%%   WeeklySlides/week3, week4 and week5 (the oscillator, PPO, the qubit)
+%% The figures week6_*.pdf are written by make_week6_figures.py; the same
+%% code is in week6.ipynb.  Every number quoted here is printed by
+%% linear_fa.py, divergence.py, continuous_ppo.py, qubit_network.py or
+%% make_week6_figures.py.
+%% Build:  pdflatex week6.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\graphicspath{{./}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+\newcommand{\takeaway}[1]{\begin{block}{}#1\end{block}}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\cS}{\mathcal{S}}
+\newcommand{\cA}{\mathcal{A}}
+\newcommand{\vhat}{\hat v}
+\newcommand{\qhat}{\hat q}
+\definecolor{boxblue}{RGB}{225,236,246}
+\definecolor{dblue}{RGB}{0,68,136}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 6: Function Approximation in Reinforcement Learning}
+\subtitle{Linear methods and what can be said about them, when
+  bootstrapping diverges, policies for continuous actions, and quantum
+  state preparation\\[3pt]
+  \small FYS4425/9425 Reinforcement Learning and AI Agents for the Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Wednesday February 24, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 6}
+\small
+\textbf{Lecture, Wednesday February 24 (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{Linear function approximation:} features, and how they
+        decide what one update does to all other states
+  \item \textbf{Where the methods end up:} the best fit, the Monte Carlo
+        solution and the TD fixed point, computed without a step size
+  \item \textbf{When bootstrapping diverges:} two small examples, and the
+        deadly triad
+  \item \textbf{Policies for continuous actions:} a Gaussian policy for the
+        oscillator with any force between $-2$ and $2$
+  \item \textbf{Quantum state preparation:} one network which takes a qubit
+        to any target state
+\end{itemize}
+\medskip
+\textbf{Computer lab, Friday February 26:} the notebook of the week
+(\texttt{week6.ipynb}) and its exercises, and work on project 1.
+
+\medskip
+\textbf{Material of the week:} these slides, \texttt{week6.ipynb}, and the
+programs \texttt{linear\_fa.py}, \texttt{divergence.py},
+\texttt{continuous\_ppo.py} and \texttt{qubit\_network.py} (with
+\texttt{oscillator.py}, \texttt{dp\_oscillator.py}, \texttt{ppo.py} and
+\texttt{qubit.py} from the earlier weeks). The first two need only NumPy.
+\end{frame}
+
+\begin{frame}{Where we are, and the questions of today}
+\small
+Last week we replaced tables by networks and looked at what happened:
+\begin{itemize}
+  \item a value network learned from Monte Carlo targets and, less easily,
+        from TD targets;
+  \item DQN reached $-0.498$ for the oscillator with $307\,200$ transitions,
+        and averaged $-0.826$ with only 256 replay slots;
+  \item the values of the Q-network were wrong long after its policy was
+        good.
+\end{itemize}
+These were observations. Today we ask what can be \emph{said}:
+\begin{enumerate}
+  \item Where do Monte Carlo and TD learning end up, if they converge? Is it
+        the same place?
+  \item Can semi-gradient TD diverge, and when?
+  \item What changes when the action is a real number?
+  \item What does all this give for a problem from quantum technology?
+\end{enumerate}
+\takeaway{For the first two questions there are clear answers when the
+approximation is linear in its parameters. That is where we start.}
+\end{frame}
+
+%% =====================================================================
+\section{Linear function approximation}
+
+\begin{frame}{Linear function approximation}
+\small
+The estimate is a linear combination of fixed \textbf{features} of the
+state,
+\[
+  \vhat(s;\bm{w})=\bm{w}^T\bm{\phi}(s)=\sum_{k=1}^{d}w_k\,\phi_k(s),\qquad
+  \nabla_{\bm{w}}\vhat(s;\bm{w})=\bm{\phi}(s).
+\]
+The update of last week becomes
+\[
+  \bm{w}\leftarrow\bm{w}+\alpha\,\bigl[Y_t-\bm{w}^T\bm{\phi}(S_t)\bigr]\,
+  \bm{\phi}(S_t),
+\]
+with $Y_t=G_t$ for Monte Carlo and $Y_t=R_{t+1}+\gamma\,\bm{w}^T
+\bm{\phi}(S_{t+1})$ for TD(0).
+\begin{itemize}
+  \item \textbf{A table} is the case $\phi_k(s)=1$ if $s$ is state (or cell)
+        $k$, and zero otherwise.
+  \item \textbf{A network} is the case where the features are the outputs of
+        the last hidden layer, and are learned as well.
+  \item \textbf{Generalization.} Shared features let an update at one state
+        change predictions elsewhere. This can reduce or increase the error.
+        States with identical features always receive the same prediction.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The features decide where one update is felt}
+\centering
+\includegraphics[width=0.95\textwidth]{week6_features.pdf}
+
+\raggedright\small
+One update at the state $(x,v,t)=(1,0,0)$, marked by the cross, changes the
+estimate at another state $s$ by an amount proportional to
+$\bm{\phi}(s)^T\bm{\phi}(1,0,0)$. Three feature maps for the oscillator:
+\begin{description}
+  \item[table] one feature per cell of an $11\times11\times8$ grid in
+    $(x,v,t)$, $d=968$;
+  \item[radial basis functions] Gaussian bumps centered on a
+    $6\times6\times5$ grid, $d=180$;
+  \item[quadratic] $(1,\,x^2,\,xv,\,v^2)\times(\tau,\tau^2,\tau^3,\tau^4)$
+    with $\tau=1-t/H$, $d=16$.
+\end{description}
+\end{frame}
+
+\begin{frame}{Three reference solutions on one data set}
+\small
+We evaluate the uniform random policy, whose value $v_\pi$ we know exactly
+(week 2). We use all transitions and set terminal features to zero.
+\begin{description}
+  \item[Best fit.] $\min_{\bm{w}}\sum_t[v_\pi(S_t)-\bm{w}^T\bm{\phi}_t]^2$.
+    Needs the exact answer; it is the reference.
+  \item[Monte Carlo.] $\min_{\bm{w}}\sum_t[G_t-\bm{w}^T\bm{\phi}_t]^2$:
+    least squares against the returns,
+    $\bigl(\sum_t\bm{\phi}_t\bm{\phi}_t^T\bigr)\bm{w}=\sum_t\bm{\phi}_tG_t$.
+    In expectation, $\E[G_t\mid S_t]=v_\pi(S_t)$.
+  \item[TD fixed point.] The weights at which the average TD(0) update
+    vanishes, $\sum_t\bm{\phi}_t\,[R_{t+1}+\gamma\,\bm{w}^T\bm{\phi}_{t+1}
+    -\bm{w}^T\bm{\phi}_t]=0$, that is
+    \[
+      \bm{A}\bm{w}=\bm{b},\qquad \bm{A}=\sum_t\bm{\phi}_t\,(\bm{\phi}_t-\gamma
+      \bm{\phi}_{t+1})^T,\qquad\bm{b}=\sum_t\bm{\phi}_tR_{t+1}.
+    \]
+    Solving this system directly is \emph{least-squares TD} (LSTD).
+\end{description}
+$\bm A$ can be nonsymmetric. The TD solution generally differs from the
+least-squares fit to $v_\pi$.
+\end{frame}
+
+\begin{frame}{When does the TD system have a unique solution?}
+\small
+Take a direction $\bm u$ in weight space. For one complete episode set
+$z_t=\bm u^T\bm\phi_t$ with $z_T=0$. Then
+\begin{align*}
+ \bm u^T\bm A\bm u &= \sum_{t=0}^{T-1}z_t(z_t-\gamma z_{t+1})\\
+ &= (1-\gamma)\sum_{t=0}^{T-1}z_t^2
+ +\frac{\gamma}{2}\left[z_0^2+\sum_{t=0}^{T-1}(z_t-z_{t+1})^2\right].
+\end{align*}
+\begin{itemize}
+ \item Expand the squares and sum over episodes. For $0\leq\gamma\leq1$
+       the result is positive whenever some $z_t\ne0$.
+ \item Full column rank of the sampled features therefore suffices.
+       A cell never visited gives a zero column. The code adds $10^{-8}I$
+       to each system for numerical stability.
+ \item This calculation concerns a fixed data set. Convergence of online
+       linear TD also depends on coverage, sampling and suitable step sizes
+       (Tsitsiklis and Van Roy, 1997).
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{The three solutions in code}
+\small
+From \texttt{linear\_fa.py}. The sums are built up in chunks of
+transitions; \texttt{next\_features} returns $\bm{\phi}(S')$, and zero after
+the last step of an episode.
+\begin{lstlisting}
+for start in range(0, len(d["x"]), chunk):
+    c = {key: a[start:start + chunk] for key, a in d.items()}
+    phi = features(c["x"], c["v"], c["t"])
+    parts = (phi.T @ phi, phi.T @ exact_value(c["x"], c["v"], c["t"]), phi.T @ c["g"],
+             phi.T @ (phi - gamma * next_features(features, c)), phi.T @ c["r"])
+    sums = parts if sums is None else tuple(a + b for a, b in zip(sums, parts))
+\end{lstlisting}
+\begin{lstlisting}
+gram, b_exact, b_returns, A_td, b_td = normal_equations(
+    features, random_episodes(n_episodes, seed))
+...
+return dict(d=len(gram),
+            best=rms(features, solve(gram, b_exact), states, exact),
+            mc=rms(features, solve(gram, b_returns), states, exact),
+            td=rms(features, solve(A_td, b_td), states, exact))
+\end{lstlisting}
+The errors are measured on the states of the 256 test episodes, where
+$v_\pi$ has a mean of $-3.40$ and a standard deviation of $2.83$.
+\end{frame}
+
+\begin{frame}{Direct solutions and online learning}
+\centering
+\includegraphics[width=0.98\textwidth]{week6_linear.pdf}
+
+\raggedright\small
+(a) RMS error of the three solutions against the number of episodes of the
+random policy in the data set. (b) Radial basis functions with one update
+per transition, episode after episode, with a constant step size and with
+$\alpha_k=\alpha_0/(1+k/50)$ in episode $k$. Dotted lines give the
+unnormalized batch solutions for the same 2000 episodes.
+\end{frame}
+
+\begin{frame}{How much do the features matter?}
+\small
+\begin{center}
+\begin{tabular}{lrcccccc}
+\toprule
+ & & \multicolumn{3}{c}{$1000$ episodes} & \multicolumn{3}{c}{$4000$ episodes}\\
+features & $d$ & best fit & Monte Carlo & TD & best fit & Monte Carlo & TD\\
+\midrule
+quadratic & $16$ & $0.166$ & $0.186$ & $0.175$ & $0.162$ & $0.166$ & $0.164$\\
+radial basis functions & $180$ & $0.364$ & $0.604$ & $0.473$ & $0.340$ &
+  $0.401$ & $0.428$\\
+table & $968$ & $0.828$ & $1.018$ & $1.395$ & $0.628$ & $0.698$ & $1.320$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item The quadratic map uses known spatial structure. Its 16 features
+        give an RMS error near $0.16$. The time dependence is still approximate.
+  \item With 100 episodes, quadratic features give $0.593$ for Monte Carlo
+        and $0.398$ for TD. A bootstrap target can reduce sampling noise.
+  \item With 4000 episodes the ordering depends on the features. Monte
+        Carlo has lower error for the radial basis functions and table,
+        while TD is slightly ahead for the quadratic map.
+  \item The best fit minimizes error on the training states. The table
+        reports errors on a separate set of test states.
+\end{itemize}
+\end{frame}
+
+\begin{insight}[what does TD estimate in a coarse cell?]
+\question{With $\gamma=1$, two consecutive states share one cell. Rewards
+are $-1,-1$ and the episode ends. Which value does each method learn?}
+\answer{Monte Carlo averages the two returns $-2,-1$, giving $-1.5$.
+The two TD errors sum to $(-1+w-w)+(-1+0-w)$, which vanishes at $w=-2$.
+
+More generally let $N_c$ count exits from cell $c$, including termination.
+At the unregularized TD fixed point, stays cancel from the value terms.
+For $N_c>0$ we get
+\[
+ w_c = \frac{\sum_{t:\,c_t=c}R_{t+1}}{N_c}
+       +\frac{\sum_{t:\,c_t=c,\,c_{t+1}\ne c}w_{c_{t+1}}}{N_c},
+ \qquad w_{\rm terminal}=0.
+\]
+This pools rewards over visits and averages continuation values over exits.}
+\takeaway{For the oscillator the mean signed TD error is near zero at the
+start of a time bin and $-0.72$ at its end. That average can hide errors
+in individual cells.}
+\end{insight}
+
+\begin{frame}{Learning with a step size}
+\small
+Panel (b) uses radial basis functions. Each transition changes the weights by
+$\alpha_k(Y_t-\bm w^T\bm\phi_t)\bm\phi_t/\|\bm\phi_t\|^2$.
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+ & \multicolumn{3}{c}{RMS error after episodes}\\
+ & $500$ & $1000$ & $2000$\\
+\midrule
+Monte Carlo, $\alpha=0.03$ & $1.11$ & $1.12$ & $4.60$\\
+Monte Carlo, $\alpha_k=0.1/(1+k/50)$ & $0.79$ & $0.73$ & $0.72$\\
+TD(0), $\alpha=0.1$ & $1.05$ & $0.90$ & $0.93$\\
+TD(0), $\alpha_k=0.5/(1+k/50)$ & $0.96$ & $0.88$ & $0.84$\\
+\midrule
+solved directly from the same 2000 episodes & \multicolumn{3}{c}{Monte Carlo
+  $0.41$, TD fixed point $0.44$}\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item Normalization moves the current prediction a fraction $\alpha_k$
+        of the way to the target. If feature norms vary, this changes the
+        weighting in the mean update. The dotted lines are references.
+  \item Monte Carlo returns within one episode share future rewards.
+        Correlated updates can move the estimate substantially.
+  \item The direct solves give lower errors here. For very large feature
+        sets even storing a dense $d\times d$ matrix can be expensive.
+\end{itemize}
+\end{frame}
+
+%% =====================================================================
+\section{When bootstrapping diverges}
+
+\begin{frame}{Two states, one weight}
+\small
+\begin{columns}[T]
+\begin{column}{0.58\textwidth}
+Two states with the features $1$ and $2$, so that the estimated values are
+$w$ and $2w$. One transition, from the first state to the second, with
+reward zero. All true values are zero, and $w=0$ represents them exactly.
+
+\medskip
+The semi-gradient TD(0) update for this transition is
+\[
+  w\leftarrow w+\alpha\,\bigl[0+\gamma\,2w-w\bigr]\cdot1
+  =w\,\bigl[1+\alpha\,(2\gamma-1)\bigr].
+\]
+For $\gamma>\tfrac12$ and $\alpha>0$ this factor exceeds one.
+Repeating just this update makes $|w|$ grow whenever $w_0\ne0$.
+\end{column}
+\begin{column}{0.36\textwidth}
+\centering
+\begin{tikzpicture}[>=Stealth,font=\small,
+  st/.style={circle,draw,minimum size=11mm,fill=boxblue}]
+  \node[st] (a) at (0,0) {$w$};
+  \node[st] (b) at (2.3,0) {$2w$};
+  \draw[->] (a) -- node[above]{$R=0$} (b);
+  \draw[->,dashed] (b) -- ++(1.0,0) node[right]{end};
+\end{tikzpicture}
+
+\medskip
+\begin{tabular}{lcc}
+\toprule
+$\gamma$ & $w_{10}$ & $w_{50}$\\
+\midrule
+$0.4$ & $0.82$ & $0.36$\\
+$0.5$ & $1.00$ & $1.00$\\
+$0.9$ & $2.16$ & $46.9$\\
+\bottomrule
+\end{tabular}
+
+{\footnotesize $\alpha=0.1$, $w_0=1$}
+\end{column}
+\end{columns}
+\medskip
+\begin{itemize}
+  \item When $w$ changes by $\Delta w$, its target changes by $2\gamma\Delta w$.
+  \item Also updating the second state toward zero adds a factor $1-4\alpha$.
+        At $\gamma=0.9$ and $\alpha=0.1$, each full episode multiplies $w$
+        by $1.08\times0.60=0.648$, giving $w_{10}\approx0.013$.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Baird's counterexample}
+\centering
+\includegraphics[width=0.98\textwidth]{week6_divergence.pdf}
+
+\raggedright\small
+(b) Seven states, eight weights, all rewards zero, $\gamma=0.99$ (Baird,
+1995). The estimates are $2w_s+w_8$ for six states and $w_7+2w_8$ for the
+seventh. The target policy always jumps to the seventh state; the behavior
+policy does so with probability $1/7$, so that all states are updated
+equally often. With exact expected updates and $\alpha=0.01$ the largest
+weight grows from $10$ to $335$ in 1000 steps, and the estimated value of
+the seventh state is $677$. The true values are zero.
+The tabular and target-distribution controls both stay bounded.
+\end{frame}
+
+\begin{frame}{What does importance sampling correct?}
+\small
+Imagine two actions. The solid arrow leads to state 7. The dashed arrow
+chooses uniformly among states 1 to 6. The target policy always takes the
+solid arrow. The behavior policy takes it with probability $1/7$.
+\[
+ \rho_t=\frac{\pi(A_t\mid S_t)}{b(A_t\mid S_t)}
+  =\begin{cases}7&\text{solid},\\0&\text{dashed}.\end{cases}
+\]
+\begin{itemize}
+ \item At any given state, weighting the TD update by $\rho_t$ recovers
+       the target action average. The states being updated still follow
+       the uniform behavior distribution.
+ \item In the stationary target distribution only state 7 is visited.
+       Since $\|\bm\phi_7\|^2=5$, each update multiplies its prediction by
+       $1-5\alpha(1-\gamma)=0.9995$.
+ \item That prediction tends to zero. The six unvisited states have no
+       such guarantee, even though the weights stay bounded.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The deadly triad}
+\small
+These three ingredients can destabilize TD learning even at small step
+sizes (Sutton and Barto, section 11.3).
+\begin{enumerate}
+  \item \textbf{function approximation:} a weight is shared between states;
+  \item \textbf{bootstrapping:} the target contains the estimate;
+  \item \textbf{off-policy training:} the states are updated with another
+        distribution than the one of the policy which the target describes.
+\end{enumerate}
+Their presence alone does not imply divergence.
+\begin{center}
+\begin{tabular}{lcccl}
+\toprule
+Method & approximation & bootstrapping & off-policy & \\
+\midrule
+tabular Q-learning & -- & yes & yes & conditional\\
+Monte Carlo value network & yes & -- & -- & regression\\
+linear TD, on-policy & yes & yes & -- & conditional\\
+PPO, $\lambda=1$, full episodes & yes & -- & batch reuse & \\
+PPO, $\lambda<1$ & yes & yes & batch reuse & \\
+DQN (week 5) & yes & yes & yes & no guarantee\\
+\bottomrule
+\end{tabular}
+\end{center}
+\takeaway{Convergence results require assumptions such as coverage and
+suitable step sizes. PPO reuses recent data as the policy changes.}
+\end{frame}
+
+\begin{insight}[if DQN has all three, why did it work?]
+\question{Baird's example diverges with exact updates and a small step size.
+DQN for the oscillator had function approximation, bootstrapping and
+off-policy data from a buffer, and it reached $-0.498$ with three seeds in
+agreement. Is there a contradiction?}
+\answer{No. A counterexample rules out a general convergence guarantee.
+Stability in a particular run depends on the features, sampling distribution
+and how the targets evolve.
+
+The oscillator agent collected data with an $\varepsilon$-greedy policy.
+Even when $\varepsilon$ falls to $0.02$, replay can contain transitions
+from earlier, quite different policies. A target network kept the weights
+used to compute targets fixed for 80 gradient steps at a time.
+
+Using only 256 replay slots and computing targets with the online network
+gave a mean test return of $-1.619$.}
+\takeaway{Compare several seeds and evaluate the greedy policy on fresh
+starts. The return tests what the policy does, while the TD loss measures
+agreement with its current targets.}
+\end{insight}
+
+%% =====================================================================
+\section{Policies for continuous actions}
+
+\begin{frame}{Policy parametrization: from three forces to any force}
+\small
+Value-based control needs $\max_a\qhat(s,a;\bm{w})$. For a real-valued
+action this is an optimization problem at every step. A policy network
+represents the choice directly.
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\textbf{Discrete actions (week 3):} the network returns one number
+$h_a(s)$ per action,
+\[ \pi_{\bm{\theta}}(a\mid s)=\frac{e^{h_a(s)}}{\sum_be^{h_b(s)}},
+\]
+\[ \frac{\partial\log\pi_{\bm{\theta}}(a\mid s)}{\partial h_b}=
+   \mathbb{1}[a=b]-\pi_{\bm{\theta}}(b\mid s). \]
+\end{column}
+\begin{column}{0.51\textwidth}
+\textbf{Continuous actions:} the network returns the mean of a normal
+distribution,
+\[ \pi_{\bm{\theta}}(a\mid s)=\mathcal{N}\bigl(a;\mu_{\bm{\theta}}(s),
+   \sigma^2\bigr), \]
+\[ \frac{\partial\log\pi_{\bm{\theta}}(a\mid s)}{\partial\mu}=
+   \frac{a-\mu_{\bm{\theta}}(s)}{\sigma^2}. \]
+\end{column}
+\end{columns}
+\medskip
+With $\hat A_t=G_t-\hat v(S_t)$ and a frozen baseline, both policies obey
+\[ \nabla_{\bm{\theta}}J=\E_{\pi_{\bm{\theta}}}\Bigl[\sum_t\gamma^t\hat A_t\,
+   \nabla_{\bm{\theta}}\log\pi_{\bm{\theta}}(A_t\mid S_t)\Bigr]. \]
+\begin{itemize}
+  \item For the Gaussian policy: if a sampled action $a>\mu$ did better than
+        expected ($\hat A_t>0$), its contribution favours increasing the mean.
+  \item $\sigma$ is the exploration. It is one more parameter and is learned:
+        the same gradient makes it smaller when actions near the mean are
+        the good ones.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{The Gaussian policy in code}
+\small
+From \texttt{continuous\_ppo.py}. The body of the network and the critic are
+those of week 3; the actor has one output in place of three.
+\begin{lstlisting}
+def forward(self, obs):
+    h = self.features(obs)
+    mean = F_MAX * torch.tanh(self.actor(h).squeeze(-1))
+    return Normal(mean, self.log_sigma.exp()), self.critic(h).squeeze(-1)
+\end{lstlisting}
+\begin{lstlisting}
+dist, value = model(obs)
+action = dist.sample()                               # explore: sample a force
+force = action.clamp(-F_MAX, F_MAX).numpy()          # what the oscillator feels
+x, v, reward = step(x, v, force)
+\end{lstlisting}
+\begin{itemize}
+  \item The force is limited to $[-2,2]$: the mean by the $\tanh$, the
+        sampled action by clipping. The log probability which enters the
+        update is the one of the sampled action.
+  \item The update is \texttt{ppo\_update} of week 3 with \texttt{Normal} in
+        place of \texttt{Categorical}: the ratio, the clipping, the critic
+        and the stop on the KL divergence are unchanged.
+  \item $\sigma$ starts at 1. There is no entropy bonus.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Which Gaussian probability belongs in the PPO ratio?}
+\small
+The policy draws $a\sim\mathcal N(\mu,\sigma^2)$ and the actuator applies
+$f=\min(2,\max(-2,a))$. Let $\Phi$ be the standard normal cumulative
+distribution function.
+\[
+ \Pr(f=2)=1-\Phi\bigl((2-\mu)/\sigma\bigr),\qquad
+ \Pr(f=-2)=\Phi\bigl((-2-\mu)/\sigma\bigr).
+\]
+For $\mu=0$ and $\sigma=1$, about $2.28\%$ of samples hit each bound.
+\begin{itemize}
+ \item The actuator maps all $a\geq2$ to the same force. A Gaussian
+       density evaluated at $2$ misses the probability of that whole tail.
+ \item Store the raw draw $a$ and its old log density. Compute PPO ratios
+       and the KL diagnostic for the Gaussian, treating actuator clipping
+       as part of the environment.
+ \item In deterministic evaluation we apply $\mu$. Near a bound the
+       average of the clipped samples can differ from $\mu$.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{What is the best one can do with a continuous force?}
+\small
+The references of week 2 can be extended, since we have the model.
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{center}
+\begin{tabular}{lc}
+\toprule
+Controller & return\\
+\midrule
+grid DP with 3 forces & $-0.478$\\
+grid DP with 5 forces & $-0.462$\\
+grid DP with 9 forces & $-0.458$\\
+grid DP with 17 forces & $-0.456$\\
+grid DP with 33 forces & $-0.456$\\
+\midrule
+LQR, force clipped to $[-2,2]$ & $-0.456$\\
+LQR, any force & $-0.396$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{itemize}
+  \item Simulate the grid policy with $n$ equally spaced forces in $[-2,2]$.
+  \item The 33-force policy and clipped linear feedback both give
+        $-0.456$ to three decimals.
+  \item This agreement provides a useful benchmark. Neither calculation
+        proves optimality for a continuous bounded force.
+\end{itemize}
+\end{column}
+\end{columns}
+\medskip
+Mean return on the 256 test starts. A discrete set of 9 forces is within
+$0.002$ of the 33-force grid result. With $d$ actuators and $n$ values each there are $n^d$
+outputs, and the curse of dimensionality is back, now in the actions.
+\end{frame}
+
+\begin{frame}{PPO with a Gaussian policy}
+\centering
+\includegraphics[width=0.98\textwidth]{week6_continuous.pdf}
+
+\raggedright\small
+Panel (a) tracks the validation cost of the mean force across three seeds.
+In panel (b) grid DP switches among three forces while the clipped
+regulator and the network apply similar smooth forces. The horizontal
+grid DP lines show simulated validation costs.
+\end{frame}
+
+\begin{frame}{Comparing each controller with its own grid DP reference}
+\small
+Mean return on the 256 test starts, three seeds:
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+ & mean & three seeds & reference\\
+\midrule
+PPO, greedy, three forces, 600 batches & $-0.490$ & & $-0.478$\\
+PPO, Gaussian policy, mean force, 600 batches & $-0.459$ &
+  $-0.461$, $-0.458$, $-0.459$ & $-0.456$\\
+PPO, Gaussian policy, sampled force & $-0.471$ &
+  $-0.471$, $-0.470$, $-0.471$ & \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item The mean-force policy costs $0.7\%$ more than the grid reference.
+        With three forces the greedy gap is $2.5\%$ (week 3).
+  \item At 120 batches mean-force validation return is $-0.502$
+        against $-0.497$. Week 3's sampled three-force policy uses a
+        different evaluation rule.
+  \item $\sigma$ falls from $1$ to $0.91$, $0.51$ and $0.19$ after 20, 120
+        and 600 batches: exploration is reduced by the gradient, without a
+        schedule.
+  \item The sampled force costs $0.012$ more than the mean force. A policy
+        which explores pays for it.
+\end{itemize}
+\takeaway{Compare like with like. Week 3 reports $-0.492$ for sampled
+actions and $-0.490$ for greedy actions after 600 batches.}
+\end{frame}
+
+\begin{frame}{Actor and critic: which advantage?}
+\small
+The actor is updated with an estimate of the advantage, and the critic
+supplies it. The two extremes are those of the first part of today:
+\[
+  \hat A_t^{(1)}=G_t-\vhat(S_t)\quad\text{(Monte Carlo)},\qquad
+  \hat A_t^{(0)}=R_{t+1}+\gamma\,\vhat(S_{t+1})-\vhat(S_t)=\delta_t
+  \quad\text{(TD)},
+\]
+and the generalized advantage estimate interpolates,
+$\hat A_t^{(\lambda)}=\sum_l(\gamma\lambda)^l\delta_{t+l}$. For the
+oscillator with three forces we measured in week 4 (PPO, 120 batches, mean
+of three seeds):
+\begin{center}
+\begin{tabular}{lcccccc}
+\toprule
+$\lambda$ & $0$ & $0.5$ & $0.8$ & $0.9$ & $0.95$ & $1$\\
+\midrule
+return & $-22.8$ & $-10.7$ & $-1.09$ & $-0.633$ & $-0.554$ & $-0.557$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item At $\lambda=0$ a poor estimate at the successor state can
+        bias the actor update. Two of three seeds did worse than random.
+  \item The scan changes both actor weights and critic targets. To isolate
+        the first effect, fit the critic to complete returns throughout.
+\end{itemize}
+\end{frame}
+
+%% =====================================================================
+\section{Quantum state preparation}
+
+\begin{frame}{State preparation as a reinforcement learning problem}
+\small
+Prepare a target state $|\psi_*\rangle$ from a state which is easy to make,
+with controls which are limited and noisy. The figure of merit is the
+fidelity,
+\[ F=|\langle\psi_*|\psi(T)\rangle|^2\in[0,1]. \]
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+Reinforcement learning & Quantum control\\
+\midrule
+state or observation & wave function, density matrix, or what is measured\\
+action & pulse amplitude, phase, detuning, a gate\\
+transition & Schr\"odinger or master equation, with noise\\
+reward & fidelity at the end, or its change after each pulse\\
+policy & feedback rule from observation to control\\
+episode & one run of the protocol\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item The control problem is old, and gradient-based optimal control
+        (GRAPE, Krotov) solves it well when the model is accurate.
+  \item Reinforcement learning is of interest when the model is uncertain,
+        when the controller should react to measurements, or when one policy
+        should serve many targets.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The example: any target state for a qubit}
+\small
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+The qubit of week 4, with the same pulses and the same noise:
+\[
+  H_t=\tfrac{\Delta_t}{2}\sigma_z+\tfrac{u_x}{2}\sigma_x+\tfrac{u_y}{2}
+  \sigma_y,
+\]
+Start at $|0\rangle$ and take 12 steps of length $0.25$.
+Choose $(u_x,u_y)$ from $(0,0),(\pm2,0),(0,\pm2)$ and draw
+$\Delta_t\sim U[-0.6,0.6]$ independently at each step.
+
+\medskip
+\textbf{New:} the target is any point $\bm{r}_*$ on the Bloch sphere, drawn
+uniformly for every episode and shown to the controller. The fidelity is
+$F=(1+\bm{r}\cdot\bm{r}_*)/2$.
+\end{column}
+\begin{column}{0.42\textwidth}
+\begin{description}
+  \item[Observation] $(\bm{r},\,\bm{r}_*,\,1-t/N)$: seven real numbers
+  \item[Actions] the five pulses
+  \item[Cost] $0.005$ per active pulse
+  \item[Policy] a network with 5062 parameters, trained with the PPO of
+    week 3
+\end{description}
+\end{column}
+\end{columns}
+\medskip
+\begin{itemize}
+  \item A table with nine bins for each of the six components and 12 time
+        steps would have $9^6\times12\approx6.4$ million states. This is
+        where function approximation is not a convenience.
+  \item We compare with no pulse, random pulses and a model-based
+        one-step rule. It maximizes the next fidelity minus pulse cost
+        under the assumption $\Delta_t=0$.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Fidelity, pulse cost and the learning signal}
+\small
+Write $c_t=0.005$ for an active pulse and $c_t=0$ for an idle step.
+With $\gamma=1$ the two rewards give the same return from the start.
+\begin{align*}
+ G_0^{\rm shaped}
+ &=\sum_{t=0}^{N-1}(F_{t+1}-F_t-c_t)\\
+ &=F_N-F_0-\sum_{t=0}^{N-1}c_t=G_0^{\rm terminal}.
+\end{align*}
+The terminal scheme gives all of this reward at the last step.
+\begin{itemize}
+ \item At a later time $t$, the shaped return subtracts $F_t$ and only
+       future costs. The terminal return still contains the entire history.
+ \item The difference is fixed before choosing the current action. It
+       can affect variance and the critic's regression targets.
+ \item A controller that uses one extra pulse needs a fidelity gain
+       above $0.005$ to increase the return for the same target.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The qubit: training and result}
+\centering
+\includegraphics[width=0.98\textwidth]{week6_qubit.pdf}
+
+\raggedright\small
+(a) The infidelity $1-F$ of the sampled policy during training, for the two
+rewards (three seeds each and their means, 300 batches of 256 episodes) and
+for one longer run. (b) The infidelity of the greedy policy after 1000
+batches and of the rule which looks one step ahead, against the polar angle
+of the target. The start $|0\rangle$ is at the pole, $|1\rangle$ at
+$180^\circ$.
+\end{frame}
+
+\begin{frame}{What the network learned, and what it did not}
+\small
+Means over 4096 random targets. PPO uses greedy actions.
+\begin{center}
+\begin{tabular}{lcccc}
+\toprule
+Controller & fidelity & active pulses & return & target $|1\rangle$\\
+\midrule
+no pulse & $0.501$ & $0$ & $0.0000$ & \\
+random pulses & $0.498$ & $9.6$ & $-0.0511$ & \\
+PPO, shaped reward, 300 batches & $0.9820$ & $3.8$ & $0.4618$ & $0.9893$\\
+PPO, terminal reward, 300 batches & $0.9839$ & $3.9$ & $0.4635$ & $0.9888$\\
+PPO, shaped reward, 1000 batches & $0.9868$ & $4.3$ & $0.4643$ & $0.9904$\\
+one step ahead, with the model & $0.9880$ & $4.7$ & $0.4635$ & $0.9909$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item The same network serves many targets, including the inversion
+        $|0\rangle\to|1\rangle$ studied in week 4.
+  \item At 300 batches both rewards reach high fidelity over three seeds.
+        The 1000-batch result is one run with shaped rewards.
+  \item The model-based rule has higher fidelity but uses more pulses.
+        After 1000 batches the return difference (PPO minus rule)
+        is about $0.4643-0.4635=0.0008$. This small gap warrants repeated runs.
+  \item Near the equator, a rotation about $z$ moves the state most.
+\end{itemize}
+\end{frame}
+
+\begin{insight}[what can the controller observe?]
+\question{The policy was given the Bloch vector $\bm{r}$ after every pulse.
+In an experiment a projective measurement along one axis gives a binary
+outcome and generally disturbs the state. What can the controller use?}
+\answer{The target $\bm{r}_*$ and the time are always available. The state
+is not.
+\begin{itemize}
+  \item \textbf{Open loop:} observe only $(\bm{r}_*,t)$. The policy is a
+        pulse sequence for each target. It cannot react to the noise of a
+        run, only be robust against it on average.
+  \item \textbf{A state estimate from a model:} compute $\bm{r}$ from the
+        pulses applied. It ignores the unknown detunings.
+  \item \textbf{Measurement records:} weak or occasional measurements, and a
+        policy with memory.
+  \item \textbf{Separate actor and critic inputs.} During simulation the
+        critic may see the full state. Train the actor with only the
+        information available on the device.
+\end{itemize}}
+\takeaway{The choice of the observation is part of the physics of the
+problem. It decides whether there is anything for feedback to do.}
+\end{insight}
+
+\begin{frame}{From one qubit to many-body state preparation}
+\small
+A featured application from the review of Bukov and Marquardt,
+\emph{Reinforcement Learning for Quantum Technology} (arXiv:2601.18953),
+after Guo et al.: the preparation of a Dicke state in a spin-1
+Bose--Einstein condensate of $^{87}$Rb.
+\begin{itemize}
+  \item \textbf{The system:} $\hat H=\frac{c_2}{2N}\hat{\bm{L}}^2-q(t)\hat N_0$,
+        with the quadratic Zeeman shift $q(t)$ as the control. The start is
+        the polar state $|0,N,0\rangle$, the target the balanced Dicke state
+        $|N,L_z=0\rangle$.
+  \item \textbf{The difficulty:} the target lies across a quantum critical
+        point where the gap closes. An adiabatic ramp takes longer than the
+        coherence time allows.
+  \item \textbf{The formulation:} a bounded continuous control, rewards from
+        increments of the fidelity in the exact simulation and of a
+        measurable sensitivity in the simulation with losses, and PPO.
+  \item \textbf{The result reported:} a fast protocol which is not a slow
+        ramp and makes use of excited levels.
+\end{itemize}
+What it shares with our small examples: a continuous control with a bound
+(the Gaussian policy), a reward which is a difference of a figure of merit
+(the shaped reward), training in simulation, and PPO for its stability.
+
+\medskip
+Compare simple protocols on the same objective. For our qubit, pulse
+costs can change the ranking obtained from fidelity alone.
+\end{frame}
+
+\begin{frame}{Reinforcement learning and optimal control}
+\small
+\begin{center}
+\begin{tabular}{p{0.44\textwidth}p{0.46\textwidth}}
+\toprule
+Optimal control (LQR, GRAPE, Krotov) & Reinforcement learning\\
+\midrule
+needs a model, usually differentiable & can work from samples alone\\
+LQR computes a feedback law & a policy can also learn feedback\\
+a pulse sequence may be optimized for one target & a target can be an
+input to the policy\\
+can incorporate an explicit noise model & can train on noisy samples\\
+a low-dimensional recursion may be cheap & training may need many runs\\
+\bottomrule
+\end{tabular}
+\end{center}
+Our own numbers for the oscillator:
+\begin{itemize}
+  \item the LQR gains follow from a backward recursion of $2\times2$
+        matrices, and the clipped rule matches grid DP to three digits;
+  \item after $600\times32\times80=1\,536\,000$ transitions per seed,
+        the mean-action PPO cost was about $0.7\%$ above grid DP.
+\end{itemize}
+\takeaway{When a model is available and accurate, use it. The learned policy
+earns its place when the model is wrong, the noise matters, or the same
+controller must handle cases which nobody optimized one by one.}
+\end{frame}
+
+\begin{frame}{Choosing a method by the problem}
+\small
+\begin{center}
+\begin{tabular}{p{0.3\textwidth}p{0.26\textwidth}p{0.34\textwidth}}
+\toprule
+Property of the problem & first choice & reason\\
+\midrule
+a few discrete actions, expensive data & DQN & can reuse transitions\\
+continuous or bounded controls & Gaussian policy, PPO & no maximum over
+  actions is needed\\
+reward only at the end & complete returns, $\lambda\to1$ & credit reaches
+  earlier steps directly\\
+small known model & dynamic programming & can use model predictions\\
+known structure of the value & linear features, LSTD & little data, no step
+  size\\
+\bottomrule
+\end{tabular}
+\end{center}
+Before training, write down:
+\begin{itemize}
+  \item the observation, and whether the experiment can provide it;
+  \item the bounds on the controls, and what is noisy;
+  \item the reward, and the figure of merit it stands for;
+  \item the trivial controllers and, if possible, an exactly solvable
+        version of the problem.
+\end{itemize}
+\end{frame}
+
+%% =====================================================================
+\section{Summary}
+
+\begin{frame}{Summary of week 6}
+\small
+\begin{itemize}
+  \item \textbf{Features} determine how an update spreads to other states.
+        A coarse table shares a value within each cell.
+  \item \textbf{Linear prediction.} Monte Carlo fits returns while TD
+        balances the average bootstrap update. Grouping successive states
+        in one cell can make the two solutions quite different.
+  \item \textbf{The deadly triad:} function approximation, bootstrapping and
+        off-policy updates together can diverge, even with exact expected
+        updates. DQN has all three and no guarantee.
+  \item \textbf{A Gaussian policy} handles a continuous force with the
+        unchanged PPO. For the oscillator it came within $0.7\%$ of the
+        grid reference $-0.456$.
+  \item \textbf{Qubit preparation.} A single policy conditioned on the
+        target reached $0.987$ fidelity. The one-step rule reached $0.988$
+        with more active pulses.
+  \item \textbf{Use what is known:} sixteen features beat a network for the
+        value function, and clipped LQR matched the fine grid.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Computer lab Friday February 26, and next week}
+\small
+\textbf{In the lab} (\texttt{week6.ipynb}):
+\begin{itemize}
+  \item Exercise 1: add a feature map to \texttt{linear\_fa.py} (a Fourier
+        basis, or a table with finer time bins). Compute all three solutions.
+        How do the time bins change the TD fixed point of the table?
+  \item Exercise 2: the two-state example with a second weight which is
+        specific to the second state. Does it still diverge? Then run
+        Baird's example with the features of a table.
+  \item Exercise 3: the Gaussian policy with a state-dependent $\sigma$ (a
+        second output of the actor), and with an entropy bonus. Follow
+        $\sigma$ during training.
+  \item Exercise 4: the qubit without the Bloch vector in the observation
+        (open loop). How much fidelity is lost, and for which targets?
+  \item Exercise 5: the qubit with a detuning which is constant during an
+        episode and unknown. Does the network now beat the rule which looks
+        one step ahead?
+\end{itemize}
+\textbf{Reading:} Sutton and Barto, chapters 9, 11 and 13; Lecture 5 of the
+lecture slides; Tsitsiklis and Van Roy, IEEE Trans.\ Automat.\ Control
+\textbf{42}, 674 (1997); Bukov and Marquardt, arXiv:2601.18953.
+
+\medskip
+\textbf{Next week:} Bayesian reinforcement learning. Uncertainty about the
+environment as part of the state of knowledge, and exploration which uses
+it.
+\end{frame}
+
+\end{document}

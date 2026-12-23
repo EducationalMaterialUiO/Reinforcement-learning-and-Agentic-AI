@@ -101,6 +101,12 @@ def train_value(target="td", seed=0, batches=100, n_episodes=32, epochs=4,
                 minibatch=256, alpha=1e-3, refresh=5):
     """Train v_hat on `batches` batches of n_episodes episodes each.
     Returns the model and the RMS error on the test states after each batch."""
+    if target not in ("mc", "td", "td-target"):
+        raise ValueError("target must be mc, td or td-target")
+    if min(batches, n_episodes, epochs, minibatch) <= 0:
+        raise ValueError("batch, episode, epoch and minibatch counts must be positive")
+    if target == "td-target" and refresh <= 0:
+        raise ValueError("refresh must be positive for a target network")
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed + 500)
     model, frozen = ValueNet(), ValueNet()

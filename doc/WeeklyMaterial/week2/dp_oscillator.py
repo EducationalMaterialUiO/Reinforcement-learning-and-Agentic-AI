@@ -125,6 +125,25 @@ def lqr(horizon=HORIZON):
     return np.array(gains[::-1]), P
 
 
+def prefix_bound(bank, depth=6, horizon=HORIZON):
+    """Upper bound per start. Restrict the first depth forces, relax the rest.
+
+    Enumerates 3**depth prefixes. Use small depths for this teaching example.
+    """
+    if not 0 <= depth <= horizon:
+        raise ValueError("Require 0 <= depth <= horizon")
+    _, P = lqr(horizon - depth)
+    x, v = np.asarray(bank, dtype=float).T
+    x, v = x[:, None], v[:, None]
+    total = np.zeros_like(x)
+    for _ in range(depth):
+        x, v, r = step(x[..., None], v[..., None], FORCES)
+        total = (total[..., None] + r).reshape(len(bank), -1)
+        x, v = x.reshape(total.shape), v.reshape(total.shape)
+    cost = P[0, 0]*x*x + (P[0, 1] + P[1, 0])*x*v + P[1, 1]*v*v
+    return (total - cost).max(axis=1)
+
+
 def quantized_lqr_policy(gains):
     """The allowed force which is closest to the optimal linear feedback."""
     def policy(x, v, t, rng):
@@ -151,7 +170,7 @@ if __name__ == "__main__":
     for name, policy in POLICIES.items():
         e = evaluate(policy, bank)
         print(f"  {name:20s} {e['mean_return']:.3f}")
-    print("Action values Q_0((1, 0), a) with optimal continuation:")
+    print("Action values Q_0((1, 0), a) with grid continuation:")
     q = action_values(grid, V[1], np.array([1.0]), np.array([0.0]))[0]
     for f, qa in zip(FORCES, q):
         print(f"  f = {f:+.0f}:  {qa:.4f}")
@@ -161,7 +180,7 @@ if __name__ == "__main__":
     print("Uniform random policy: mean of V_0 on the test starts",
           round(grid.interpolate(Vr[0], bank[:, 0], bank[:, 1]).mean(), 4),
           " at (1, 0):", round(float(grid.interpolate(Vr[0], 1.0, 0.0)), 4))
-    print("Optimal: V_0(1, 0) =", round(float(grid.interpolate(V[0], 1.0, 0.0)), 4))
+    print("Grid estimate: V_0(1, 0) =", round(float(grid.interpolate(V[0], 1.0, 0.0)), 4))
     P, c = random_policy_value()
     print("  exact (quadratic form): at (1, 0):", round(-(P[0, 0] + c), 4),
           " mean on the test starts:",

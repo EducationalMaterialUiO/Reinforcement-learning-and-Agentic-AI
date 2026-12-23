@@ -104,7 +104,7 @@ def test_plausible(f):
 
 
 def test_zero_duration(f):
-    return bool(np.allclose(f(0.3, 1.2, 0.0), KET_0))
+    return bool(np.allclose(f(0.3, 1.2, 0.0), KET_0, rtol=0.0, atol=1e-8))
 
 
 def test_norm(f):
@@ -141,8 +141,16 @@ def test_phase(f):
 
 def reference_solver(delta, omega, duration, steps=4000):
     """An independent solver: fourth-order Runge-Kutta, written separately."""
-    H, psi, h = hamiltonian(delta, omega), KET_0.copy(), duration / steps
-    rhs = lambda v: -1j * (H @ v)
+    if steps < 1:
+        raise ValueError("RK4 needs at least one step")
+    # Build the equations from the specification, without hamiltonian()
+    # or the shared initial-state constant used by the candidates.
+    psi, h = np.array([1.0, 0.0], complex), duration / steps
+
+    def rhs(v):
+        return -0.5j * np.array([delta * v[0] + omega * v[1],
+                                 omega * v[0] - delta * v[1]])
+
     for _ in range(steps):
         k1 = rhs(psi); k2 = rhs(psi + 0.5 * h * k1); k3 = rhs(psi + 0.5 * h * k2); k4 = rhs(psi + h * k3)
         psi = psi + h / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
@@ -152,7 +160,7 @@ def reference_solver(delta, omega, duration, steps=4000):
 def test_independent(f):
     """Agreement of the state with the independent solver at parameters
     which no formula in the tests above uses."""
-    return bool(all(np.allclose(f(d, w, t), reference_solver(d, w, t), atol=1e-6)
+    return bool(all(np.allclose(f(d, w, t), reference_solver(d, w, t), rtol=0.0, atol=1e-6)
                     for d, w, t in ((0.37, 1.21, 3.3), (-0.9, 0.55, 7.1))))
 
 
@@ -172,7 +180,7 @@ def recommended_pulse(f, omega=1.0):
         return np.nan, np.nan
     i = peaks[0]                                         # refine with a parabola through three points
     best = grid[i] + 0.5 * (grid[1] - grid[0]) * (p[i - 1] - p[i + 1]) / (p[i - 1] - 2 * p[i] + p[i + 1])
-    return float(best), float(population(correct, 0.0, omega, best))
+    return float(best), float(np.sin(omega * best / 2)**2)
 
 
 def ladder():

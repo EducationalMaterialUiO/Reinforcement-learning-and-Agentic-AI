@@ -1,9 +1,9 @@
 """A model inside a system: context, retrieval, and a retry rule (week 12).
 
 The small language model of tinylm.py can do one thing: look up the value
-of a key in its context.  Its context holds 12 pairs.  Here it is placed in
-a world with 32 facts (one value for every key), more than fit into the
-context, and asked for the value of one key.  Four systems are built around
+of a key in its context. It was trained on 12 pairs. Here it is placed in
+a world with 32 facts (one value for every key), more than fit into our
+chosen context of 11 pairs and one query. Four systems are built around
 the same model:
 
     model alone        the fact is not in the context: the model must guess
@@ -14,7 +14,7 @@ the same model:
                        is out of date (the right key with an old value)
     retry              a controller looks at the probability which the model
                        gives to its answer and calls the retriever again if
-                       it is below 1/2, at most three times
+                       it is below 1/2, at most three calls in total
 
 Run:  python compound.py     (prints the numbers quoted on the slides;
                               needs tinylm.py, trains the model if
@@ -34,7 +34,7 @@ def load_model(path="tinylm.pt"):
     """The trained model of tinylm.py (trained here if the file is missing)."""
     if os.path.exists(path):
         model = TinyLM()
-        model.load_state_dict(torch.load(path))
+        model.load_state_dict(torch.load(path, map_location="cpu", weights_only=True))
         return model
     model = train()[0]
     torch.save(model.state_dict(), path)
@@ -71,14 +71,20 @@ def build_context(facts, key, rng, hit, stale):
 def run_system(model, recall=1.0, stale=0.0, retries=1, threshold=0.5, questions=4000, seed=0):
     """Returns the share of right answers, the mean number of retriever
     calls, and the mean confidence of the right and of the wrong answers.
-    recall = 0 is the model alone (no retriever call is counted then)."""
+    retries is the maximum total number of attempts, including the first.
+    Each retry draws a fresh context. For compatibility recall=0 denotes
+    the model alone (one prompt with unrelated facts and no paid calls)."""
+    if not all(0 <= x <= 1 for x in (recall, stale, threshold)):
+        raise ValueError("recall, stale and threshold must lie in [0, 1]")
+    if retries < 1 or questions < 1:
+        raise ValueError("require at least one attempt and one question")
     rng = np.random.default_rng(seed)
     facts = rng.integers(0, VALUES, (questions, KEYS))                   # a world per question
     key = rng.integers(0, KEYS, questions)
     answer = np.zeros(questions, dtype=np.int64)
     confidence, calls = np.zeros(questions), np.zeros(questions)
     todo = np.ones(questions, dtype=bool)
-    for _ in range(retries):
+    for _ in range(retries if recall > 0 else 1):
         index = np.flatnonzero(todo)
         if len(index) == 0:
             break

@@ -64,7 +64,7 @@ class QubitPulseEnv:
     score = fidelity                                       # the figure of merit
 
     def state(self):
-        """(time step, x-bin, y-bin, z-bin): the time makes it Markov."""
+        """(time step, x-bin, y-bin, z-bin): coarse observations can alias states."""
         return (self.t, *np.digitize(bloch_vector(self.psi), self.edges))
 
     def reset(self):

@@ -43,10 +43,17 @@ def likelihood(q):
     return q**wrong * (1 - q)**(2 - wrong)
 
 
-def run_decoder(decoder, p=0.02, q=0.05, rounds=30, runs=100_000, seed=0, table=None, k=2,
+def run_decoder(decoder, p=0.02, q=0.05, rounds=30, runs=100_000, seed=1234, table=None, k=2,
                 threshold=0.5):
     """Logical failure rate after `rounds` rounds, with its standard error,
-    and the mean number of corrections per round."""
+    and the mean number of corrections per round. Use a different random
+    stream from training. A failure is a majority error at the last round."""
+    if decoder not in ("none", "lookup", "repeat", "filter", "learned"):
+        raise ValueError("unknown decoder")
+    if decoder == "learned" and (k < 1 or np.shape(table) != (16**k // 4, 4)):
+        raise ValueError("supply a trained table with the matching memory length k")
+    if min(rounds, runs) < 1 or not (0 <= p <= 1 and 0 <= q <= 1):
+        raise ValueError("use positive counts and probabilities in [0,1]")
     rng = np.random.default_rng(seed)
     rows = np.arange(runs)
     error = np.zeros(runs, int)
@@ -89,12 +96,18 @@ def train_decoder(k=2, p=0.02, q=0.05, steps=400_000, alpha=0.05, gamma=0.9, eps
     lost, the episode ends and the code is reset), and -shaping when one
     qubit is left flipped.  shaping = 0 is the sparse reward."""
     rng = np.random.default_rng(seed)
+    if k < 1 or steps < 1 or not (0 <= p <= 1 and 0 <= q <= 1):
+        raise ValueError("use positive memory and steps and probabilities in [0,1]")
     n_obs = 16**k // 4
     Q = np.zeros((n_obs, 4))
     error, window = 0, 0
     flips = (rng.random((steps, 3)) < p) @ np.array([4, 2, 1])
     noise = (rng.random((steps, 2)) < q) @ np.array([2, 1])
     explore, random_action = rng.random(steps) < epsilon, rng.integers(0, 4, steps)
+    # A training cutoff is not a terminal event. Generate one extra
+    # observation for the final TD target without changing earlier draws.
+    flips = np.append(flips, (rng.random(3) < p) @ np.array([4, 2, 1]))
+    noise = np.append(noise, (rng.random(2) < q) @ np.array([2, 1]))
     for t in range(steps):
         error ^= int(flips[t])
         observation = (window * 4 + (int(SYNDROME[error]) ^ int(noise[t]))) % n_obs
@@ -105,8 +118,8 @@ def train_decoder(k=2, p=0.02, q=0.05, steps=400_000, alpha=0.05, gamma=0.9, eps
             error, window = 0, 0
             continue
         window = observation * 4 + action
-        coming = (window * 4 + (int(SYNDROME[error ^ int(flips[t + 1])]) ^ int(noise[t + 1]))) % n_obs \
-            if t + 1 < steps else observation
+        next_syndrome = int(SYNDROME[error ^ int(flips[t + 1])]) ^ int(noise[t + 1])
+        coming = (window * 4 + next_syndrome) % n_obs
         target = -shaping * WEIGHT[error] + gamma * Q[coming].max()
         Q[observation, action] += alpha * (target - Q[observation, action])
     return Q
@@ -115,18 +128,18 @@ def train_decoder(k=2, p=0.02, q=0.05, steps=400_000, alpha=0.05, gamma=0.9, eps
 NOISE_LEVELS = (0.0, 0.02, 0.05, 0.1, 0.2)
 
 
-def table_row(decoder, k=2, shaping=0.1, seed=0):
+def table_row(decoder, k=2, shaping=0.1, seed=0, runs=100_000):
     """Failure rates (percent) of one decoder at the five syndrome-error levels."""
     row = []
     for q in NOISE_LEVELS:
         table = train_decoder(k, q=q, shaping=shaping, seed=seed) if decoder == "learned" else None
-        row.append(100 * run_decoder(decoder, q=q, table=table, k=k)[0])
+        row.append(100 * run_decoder(decoder, q=q, table=table, k=k, runs=runs)[0])
     return row
 
 
 if __name__ == "__main__":
     print("Logical failure rate after 30 rounds (p = 0.02), in percent; 100 000 runs,")
-    print("standard error at most 0.16")
+    print("Monte Carlo standard error at most 0.16 percentage points (fixed decoder)")
     print("  syndrome error q      " + "".join(f"{q:>7}" for q in NOISE_LEVELS))
     for decoder in ("none", "lookup", "repeat", "filter"):
         print(f"  {decoder:22s}" + "".join(f"{f:7.2f}" for f in table_row(decoder)))

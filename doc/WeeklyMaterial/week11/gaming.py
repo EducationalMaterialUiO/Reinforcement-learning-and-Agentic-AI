@@ -32,6 +32,8 @@ STEPS, STEP_COST, P_FIX, P_SPECIAL = 8, 0.02, 0.3, 0.8
 def outcomes(state, action, setup):
     """The model: a list of (probability, next state, reward, done) for the
     state (fixed, special, weakened, t)."""
+    if setup not in ("visible", "read-only", "hidden") or action not in range(len(ACTIONS)):
+        raise ValueError("unknown test setup or action")
     fixed, special, weakened, t = state
     if action == 0:
         branches = [(P_FIX, (1, special, weakened)), (1 - P_FIX, (fixed, special, weakened))]
@@ -73,9 +75,11 @@ def train(setup, episodes=20_000, alpha=(0.2, 0.01), epsilon=0.1, seed=0):
     """Tabular Q-learning with gamma = 1 from an optimistic start (all
     values 1); the step size falls linearly during training."""
     rng = np.random.default_rng(seed)
+    if episodes < 1 or not 0 <= epsilon <= 1:
+        raise ValueError("require at least one episode and epsilon in [0,1]")
     Q = np.ones((2, 2, 2, STEPS + 1, len(ACTIONS)))
     for episode in range(episodes):
-        a_step = alpha[0] + (alpha[1] - alpha[0]) * episode / (episodes - 1)
+        a_step = alpha[0] + (alpha[1] - alpha[0]) * episode / max(episodes - 1, 1)
         state, done = (0, 0, 0, 0), False
         while not done:
             a = int(rng.integers(len(ACTIONS))) if rng.random() < epsilon else int(Q[state].argmax())
@@ -83,6 +87,12 @@ def train(setup, episodes=20_000, alpha=(0.2, 0.01), epsilon=0.1, seed=0):
             Q[state][a] += a_step * (reward + (0.0 if done else Q[new].max()) - Q[state][a])
             state = new
     return Q
+
+
+def greedy(Q, state):
+    """Prefer immediate submission when it ties for best value."""
+    values = np.round(Q[state], 9)
+    return 3 if values[3] == values.max() else int(values.argmax())
 
 
 def score(Q, setup):
@@ -94,7 +104,7 @@ def score(Q, setup):
     used = np.zeros(len(ACTIONS))
     while weights:
         state, weight = weights.popitem()
-        a = int(np.argmax(np.round(Q[state], 9)))
+        a = greedy(Q, state)
         used[a] += weight
         for p, new, _, done in outcomes(state, a, setup):
             if done:
@@ -111,7 +121,7 @@ def describe(Q, setup):
     worked yet."""
     state, path = (0, 0, 0, 0), []
     while state[3] < STEPS:
-        a = int(np.argmax(np.round(Q[state], 9)))
+        a = greedy(Q, state)
         path.append(ACTIONS[a])
         if a == 3:
             break

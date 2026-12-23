@@ -55,7 +55,11 @@ GHZ = (np.eye(8, dtype=complex)[0] + np.eye(8, dtype=complex)[7]) / np.sqrt(2)
 
 def key(psi):
     """A hashable label of a state which ignores its global phase."""
-    first = psi[np.flatnonzero(np.abs(psi) > 1e-9)[0]]
+    psi = np.asarray(psi, dtype=complex)
+    nz = np.flatnonzero(np.abs(psi) > 1e-9)
+    if psi.shape != (8,) or not nz.size:
+        raise ValueError("expected an eight-component nonzero state")
+    first = psi[nz[0]]
     return (np.round(psi * (abs(first) / first), 6) + 0.0).tobytes()    # + 0.0: no -0.0
 
 
@@ -93,7 +97,11 @@ def q_learning(target, episodes=4000, max_gates=12, alpha=0.5, gamma=1.0, gate_c
     does not reach the target) and the number of distinct states seen."""
     rng = np.random.default_rng(seed)
     goal = key(target)
+    # The gate budget truncates rollouts. Only reaching the goal ends
+    # the shortest-path problem, so a cutoff retains the bootstrap term.
     Q, lengths = {}, np.zeros(episodes, int)
+    if goal == key(START):
+        return Q, lengths, 1
     for episode in range(episodes):
         eps = epsilon[0] + (epsilon[1] - epsilon[0]) * episode / max(episodes - 1, 1)
         psi, k = START, key(START)
@@ -116,6 +124,8 @@ def q_learning(target, episodes=4000, max_gates=12, alpha=0.5, gamma=1.0, gate_c
 def greedy_circuit(Q, target, max_gates=12):
     """The circuit of the greedy policy; empty if it does not reach the target."""
     psi, gates, goal = START, [], key(target)
+    if goal == key(START):
+        return []
     for _ in range(max_gates):
         q = Q.get(key(psi))
         if q is None:
@@ -133,6 +143,8 @@ def random_search(target, circuits=4000, max_gates=12, seed=0):
     shortest length found (0 if none)."""
     rng = np.random.default_rng(seed)
     goal, hits, best = key(target), 0, 0
+    if goal == key(START):
+        return 1.0, 0
     for _ in range(circuits):
         psi = START
         for n in range(1, max_gates + 1):

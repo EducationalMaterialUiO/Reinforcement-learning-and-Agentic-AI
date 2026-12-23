@@ -16,7 +16,7 @@ Four things can be wrong with a bench, each with its own probability:
     off-label   the stock is up to 30% stronger or weaker than its label
     blocked     the line is blocked: the pump acknowledges, nothing arrives
                 (a purge clears it, unless the pump is dead)
-    offset      the sensor reads 5% too high or too low
+    offset      the sensor has a fixed additive bias of +0.05 or -0.05
     flaky       a quarter of the additions time out; in half of those the
                 addition was made and only the acknowledgement was lost
 
@@ -71,6 +71,12 @@ class Lab:
         self.offset = 0.05 * self.rng.choice([-1.0, 1.0]) if offset else 0.0
         self.flaky, self.idempotent = flaky, idempotent
         self.x, self.calls, self.executed, self.answers = 0.0, 0, [], {}
+        self.request_count = 0
+
+    def next_key(self):
+        """Unique per logical addition on this bench, including across workers."""
+        self.request_count += 1
+        return f"addition {self.request_count}"
 
     def read(self):
         self.calls += 1
@@ -107,6 +113,8 @@ class Lab:
 
 def make_lab(seed, surprise=0.0, **options):
     """A bench on which each of the four surprises occurs with probability `surprise`."""
+    if not 0 <= surprise <= 1:
+        raise ValueError("surprise probability must be in [0, 1]")
     flags = np.random.default_rng(10_000_019 * seed + 7).random(4) < surprise
     return Lab(seed, off_label=flags[0], blocked=flags[1], offset=flags[2], flaky=flags[3], **options)
 
@@ -114,7 +122,7 @@ def make_lab(seed, surprise=0.0, **options):
 @dataclass
 class Decision:
     """What the policy may return: one of a finite set of variants."""
-    kind: str                                       # "call", "finish" or "escalate"
+    kind: str                  # "call", "finish" or "escalate"
     tool: str = ""
     arguments: dict = field(default_factory=dict)
 
@@ -122,13 +130,13 @@ class Decision:
 @dataclass
 class Harness:
     """The parts of the harness; each can be switched off."""
-    schema: bool = True         # the tool exists, the arguments have the right names and are in range
-    state: bool = True          # an addition needs a reading taken after the last one, and may not exceed
-                                # what that reading justifies
-    calibration: bool = True    # the sensor is checked against the reference before the first addition
-    completion: bool = True     # "finish" is a proposal: it is tested against a fresh reading
-    retries: int = 2            # of an addition which timed out (same key)
-    stall: int = 3              # stop after this many additions without any response (0: never)
+    schema: bool = True        # the tool exists, arguments in range
+    state: bool = True         # an addition needs a fresh reading
+                               # and may not exceed what it justifies
+    calibration: bool = True   # the sensor is checked first
+    completion: bool = True    # "finish" is tested against a reading
+    retries: int = 2           # of an addition which timed out
+    stall: int = 3             # stop after additions with no response
 
 
 def operator(agent):
@@ -136,19 +144,22 @@ def operator(agent):
     if not agent.fresh:
         return Decision("call", "read")
     gap = agent.lab.target - agent.level
-    if gap < -TOLERANCE * agent.lab.target:                         # too much: nothing can be taken out
+    if gap < -TOLERANCE * agent.lab.target:    # too much
         return Decision("escalate")
     if gap <= 0.5 * TOLERANCE * agent.lab.target:
         return Decision("finish")
-    if agent.idle > agent.purges:                                   # no response to the last addition
+    if agent.idle > agent.purges:              # no response
         return Decision("call", "purge")
-    share = 0.95 if agent.measured else 0.75                        # careful until the stock is known
-    return Decision("call", "add", {"volume_uL": float(np.clip(share * gap / agent.gain, 0.5, MAX_VOLUME))})
+    share = 0.95 if agent.measured else 0.75   # careful at first
+    volume = np.clip(share * gap / agent.gain, 0.5, MAX_VOLUME)
+    return Decision("call", "add", {"volume_uL": float(volume)})
 
 
 def fallible(policy, rate, rng):
-    """The same policy with the slips of a model: a fraction `rate` of its
-    decisions is corrupted."""
+    """Attempt a slip with probability rate. Some decisions are unchanged."""
+    if not 0 <= rate <= 1:
+        raise ValueError("slip probability must be in [0, 1]")
+
     def policy_with_slips(agent):
         decision = policy(agent)
         if rng.random() >= rate:
@@ -172,9 +183,16 @@ def fallible(policy, rate, rng):
 class Agent:
     """The loop around a policy, on one bench."""
 
-    def __init__(self, lab, policy=operator, harness=None, budget=BUDGET):
+    def __init__(self, lab, policy=operator, harness=None, budget=BUDGET, decision_limit=200):
+        if any(isinstance(n, bool) or not isinstance(n, (int, np.integer)) or n < 0
+               for n in (budget, decision_limit)):
+            raise ValueError("budgets must be nonnegative integers")
+        self.decision_limit = decision_limit
         self.lab, self.policy, self.budget = lab, policy, budget
         self.harness = harness if harness is not None else Harness()
+        if any(isinstance(n, bool) or not isinstance(n, (int, np.integer)) or n < 0
+               for n in (self.harness.retries, self.harness.stall)):
+            raise ValueError("retries and stall must be nonnegative integers")
         self.level, self.fresh = None, False        # the last reading (corrected), and whether it is current
         self.gain, self.measured = GAIN, False      # the belief about the stock
         self.correction = 0.0                       # the offset of the sensor, once known
@@ -186,9 +204,14 @@ class Agent:
 
     # ---- validate
     def validate(self, decision):
-        """None if the decision may be executed, otherwise the correction
-        which is returned to the policy."""
+        """Return a rejection reason for the trace, or None if valid."""
+        if not isinstance(decision, Decision) or decision.kind not in ("call", "finish", "escalate"):
+            return "invalid decision kind"
+        if not isinstance(decision.tool, str) or not isinstance(decision.arguments, dict):
+            return "expected a tool name and an argument dictionary"
         if decision.kind != "call":
+            if self.harness.schema and (decision.tool or decision.arguments):
+                return "stop decisions take no tool or arguments"
             return None
         if self.harness.schema:
             if decision.tool not in TOOLS:
@@ -197,14 +220,18 @@ class Agent:
             if set(decision.arguments) != set(ranges):
                 return f"arguments must be {sorted(ranges)}"
             for name, (low, high) in ranges.items():
-                if not low <= decision.arguments[name] <= high:
+                value = decision.arguments[name]
+                if (isinstance(value, bool) or not isinstance(value, (int, float, np.integer, np.floating))
+                        or not low <= value <= high):
                     return f"{name} must be between {low} and {high}"
         if self.harness.state and decision.tool == "add" and "volume_uL" in decision.arguments:
             if not self.fresh:
                 return "take a reading first"
             allowed = (self.lab.target - self.level) / (self.gain if self.measured else 1.3 * GAIN)
-            if decision.arguments["volume_uL"] > max(allowed, 0.5):
-                return f"the last reading justifies at most {max(allowed, 0.5):.1f} uL"
+            if allowed < 0.5:
+                return "no addition justified"
+            if decision.arguments["volume_uL"] > allowed:
+                return f"the last reading justifies at most {allowed:.1f} uL"
         return None
 
     # ---- execute
@@ -237,8 +264,12 @@ class Agent:
                 self.correction = error if abs(error) > 4 * NOISE else 0.0
                 self.level, self.calibrated = self.level - self.correction, True
                 return                                              # decide again with the corrected level
-            key = f"addition {len(self.trace)}"
+            key = self.lab.next_key()
             for _ in range(1 + self.harness.retries):
+                if self.calls >= self.budget:
+                    # The preceding timeout may hide an executed request.
+                    self.status, self.fresh, self.pending = "budget", False, None
+                    return
                 result = self.call("add", key=key, **decision.arguments)
                 if result["status"] == "ok":
                     break
@@ -257,6 +288,8 @@ class Agent:
             return False
         if self.calls >= self.budget:
             self.status = "budget"
+        elif self.decisions >= self.decision_limit:
+            self.status = "decision limit"
         elif self.harness.stall and self.idle >= self.harness.stall:
             self.status = "stalled"
         if self.status is not None:
@@ -266,7 +299,7 @@ class Agent:
         problem = self.validate(decision)
         if problem is not None:
             self.rejected += 1
-            self.trace.append(("rejected", decision.arguments, problem))
+            self.trace.append(("rejected", getattr(decision, "arguments", {}), problem))
             return True
         if decision.kind == "escalate":
             self.status = "escalated"
@@ -317,6 +350,8 @@ VARIANTS = {"full harness": {},
 def run_variant(options, slips=0.05, surprise=0.2, episodes=4000, seed=0):
     """The mean of [the five numbers of `grade`, tool calls, decisions,
     rejected proposals, duplicated additions] over many benches."""
+    if episodes <= 0:
+        raise ValueError("need at least one episode")
     options = dict(options)
     idempotent = options.pop("idempotent", True)
     rng = np.random.default_rng(seed)

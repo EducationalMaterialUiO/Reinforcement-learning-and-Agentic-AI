@@ -1,0 +1,876 @@
+%% FYS4425/9425, spring 2027.  Week 4, Wednesday February 10, 2027.
+%% Temporal-difference learning: TD(0) and n-step prediction, SARSA,
+%% Q-learning and Expected SARSA, with examples from the three pathways
+%% (the oscillator with a table, a qubit, a Lennard-Jones system), and the
+%% same idea inside the network of week 3 (generalized advantage estimates).
+%% Sources (all in doc/BookML/FYS4425 of the MachineLearning repository):
+%%   LectureSlides/Lecture 3 - Monte Carlo and Temporal Difference.pdf
+%%   Notebooks/week3.ipynb  (qubit inversion, Lennard-Jones annealing)
+%%   IntroSlides/main.tex, supplement on TD and GAE
+%% The figures week4_*.pdf are written by make_week4_figures.py; the same
+%% code is in week4.ipynb.  Every number quoted here is printed by
+%% td_prediction.py, td_control.py, td_oscillator.py, qubit.py,
+%% lj_annealing.py or make_week4_figures.py.
+%% Build:  pdflatex week4.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\graphicspath{{./}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+\newcommand{\takeaway}[1]{\begin{block}{}#1\end{block}}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\cS}{\mathcal{S}}
+\newcommand{\cA}{\mathcal{A}}
+\newcommand{\vhat}{\hat v}
+\definecolor{boxblue}{RGB}{225,236,246}
+\definecolor{dblue}{RGB}{0,68,136}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 4: Temporal-Difference Learning}
+\subtitle{From complete returns to one-step targets: TD prediction, SARSA
+  and Q-learning, examples from the three pathways, and why tables break\\[3pt]
+  \small FYS4425/9425 Reinforcement Learning and AI Agents for the Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Wednesday February 10, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 4}
+\small
+\textbf{Lecture, Wednesday February 10 (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{TD prediction:} update a value after every step, from one
+        reward and the present estimate of what follows; TD against Monte
+        Carlo, and $n$-step methods in between
+  \item \textbf{TD control:} SARSA, Q-learning and Expected SARSA; on-policy
+        and off-policy learning on the cliff
+  \item \textbf{The three pathways:} the oscillator with a table, a qubit
+        with noisy pulses, and a cooling schedule for a Lennard-Jones system
+  \item \textbf{TD ideas in the network of week 3:} from TD errors to
+        advantage estimates
+  \item \textbf{Why tables break,} and what comes in their place
+\end{itemize}
+\medskip
+\textbf{Computer lab, Friday February 12:} the notebook of the week
+(\texttt{week4.ipynb}) and its exercises, and work on project 1.
+
+\medskip
+\textbf{Material of the week:} these slides, \texttt{week4.ipynb}, and the
+programs \texttt{td\_prediction.py}, \texttt{td\_control.py},
+\texttt{td\_oscillator.py}, \texttt{tabular.py}, \texttt{qubit.py} and
+\texttt{lj\_annealing.py} (with \texttt{oscillator.py},
+\texttt{dp\_frozenlake.py}, \texttt{dp\_oscillator.py} and \texttt{ppo.py}
+from the earlier weeks).
+\end{frame}
+
+\begin{frame}{Where we were: every method so far waits for the end of the episode}
+\small
+\begin{center}
+\begin{tabular}{llll}
+\toprule
+Week & Method & Needs & Learns from\\
+\midrule
+2 & dynamic programming & the model, a table & exact expectations\\
+2 & Monte Carlo & a table & complete returns $G_t$\\
+3 & policy gradient, PPO & a network & complete returns $G_t$\\
+\bottomrule
+\end{tabular}
+\end{center}
+A complete return has two drawbacks, which we met in week 2:
+\begin{itemize}
+  \item it is only known when the episode has ended, and a continuing task
+        never ends;
+  \item it sums the randomness of all remaining steps: the return of the
+        oscillator under the random policy had a standard deviation of
+        $3.86$ around a mean of $-6.25$.
+\end{itemize}
+Dynamic programming has neither problem. It updates a value from the values
+of the next states. But it needs the model.
+
+\medskip
+\takeaway{Today: the update of dynamic programming, applied to sampled
+transitions. One reward, then the present estimate of the rest.}
+\end{frame}
+
+\begin{frame}{One update rule, four targets}
+\small
+All tabular methods of this part of the course have the form we met for the
+incremental average in week 2,
+\[
+  \text{new estimate}=\text{old estimate}+\alpha\,\bigl[\,\text{target}
+  -\text{old estimate}\,\bigr],
+\]
+with a step size $\alpha$. They differ in the target:
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Method & Target & Estimates\\
+\midrule
+Monte Carlo & $G_t$ & $v_\pi$ or $q_\pi$\\
+TD(0) prediction & $R_{t+1}+\gamma\,V(S_{t+1})$ & $v_\pi$\\
+SARSA & $R_{t+1}+\gamma\,Q(S_{t+1},A_{t+1})$ & $q_\pi$ of the behavior policy\\
+Q-learning & $R_{t+1}+\gamma\max_{a'}Q(S_{t+1},a')$ & $q_*$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item The last three targets contain an \emph{estimate}: $V$ or $Q$ at the
+        next state. Learning an estimate from another estimate is
+        \textbf{bootstrapping}, as in the sweeps of week 2.
+  \item They need one transition $(S_t,A_t,R_{t+1},S_{t+1})$, not a whole
+        episode.
+\end{itemize}
+\end{frame}
+
+%% =====================================================================
+\section{TD prediction}
+
+\begin{frame}{TD(0): the Bellman equation on one sampled transition}
+\small
+The Bellman expectation equation of week 2 says
+\[
+  v_\pi(s)=\E_\pi\bigl[R_{t+1}+\gamma\,v_\pi(S_{t+1})\mid S_t=s\bigr].
+\]
+Dynamic programming computes the expectation from the model. Without the
+model we have one sample of the quantity inside the brackets, with our
+estimate $V$ in place of the unknown $v_\pi$.
+\begin{block}{TD(0) update, after every step}
+\[
+  V(S_t)\leftarrow V(S_t)+\alpha\,\delta_t,\qquad
+  \delta_t=R_{t+1}+\gamma\,V(S_{t+1})-V(S_t).
+\]
+\end{block}
+\begin{itemize}
+  \item $\delta_t$ is the \textbf{TD error}: the step went better
+        ($\delta_t>0$) or worse ($\delta_t<0$) than the present values said
+        it would.
+  \item If $S_{t+1}$ is terminal its value is zero, and the target is
+        $R_{t+1}$.
+  \item When $V=v_\pi$ the TD error is zero on average for every state: this
+        is the Bellman equation. Its fixed point is what we are after.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{TD between Monte Carlo and dynamic programming}
+\small
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+ & Monte Carlo & TD & dynamic programming\\
+\midrule
+learns from samples, without the model & yes & yes & no\\
+bootstraps from the present estimates & no & yes & yes\\
+can update before the episode ends & no & yes & (no episodes)\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{The two targets differ in bias and variance:}
+\begin{description}
+  \item[$G_t$] an unbiased sample of $v_\pi(S_t)$, but it contains the
+        randomness of every remaining step: high variance.
+  \item[$R_{t+1}+\gamma V(S_{t+1})$] only one random step: low variance. But
+        it is biased as long as $V(S_{t+1})$ is wrong.
+\end{description}
+\takeaway{Monte Carlo is exact on average and noisy. TD is quiet and only
+as good as its own estimates.}
+\end{frame}
+
+\begin{frame}{The Monte Carlo error is a sum of TD errors}
+\small
+The two targets are connected. Keep $V$ fixed during an episode and write
+$G_t=R_{t+1}+\gamma\,G_{t+1}$. Adding and subtracting $\gamma V(S_{t+1})$,
+\begin{align*}
+ G_t-V(S_t)&=\underbrace{R_{t+1}+\gamma V(S_{t+1})-V(S_t)}_{\delta_t}
+             +\gamma\,\bigl[G_{t+1}-V(S_{t+1})\bigr]\\
+           &=\delta_t+\gamma\,\delta_{t+1}
+             +\gamma^2\bigl[G_{t+2}-V(S_{t+2})\bigr]=\cdots
+\end{align*}
+and since $G_T=V(S_T)=0$ at the end of the episode,
+\[
+  \boxed{\,G_t-V(S_t)=\sum_{k=0}^{T-t-1}\gamma^k\,\delta_{t+k}\,}
+\]
+\begin{itemize}
+  \item Monte Carlo corrects $V(S_t)$ with the sum of all later TD errors,
+        TD(0) with the first one only.
+  \item Between ``the first'' and ``all'' there is a family of methods:
+        $n$-step TD below, and the weighted sum with a parameter $\lambda$
+        at the end of the lecture.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{An experiment with a known answer: the slippery FrozenLake}
+\small
+\begin{columns}[c]
+\column{.50\textwidth}
+\includegraphics[width=\textwidth,trim=0 0 345 0,clip]{week4_prediction.pdf}
+\column{.47\textwidth}
+The task of week 2: predict $v_\pi$ of the uniform random policy,
+the probability of reaching the goal. The exact values are known
+($v_\pi(\mathrm{S})=0.0139$), so we can measure the error of the estimate
+$V$ over all states.
+
+\medskip
+Episodes start in a random cell and are short (five steps on average). Nine
+out of ten end in a hole, with return 0.
+\end{columns}
+\medskip
+\begin{itemize}
+  \item With a small step size both methods learn slowly and end with a
+        small error; with a large one they learn fast and stay noisy.
+  \item After 2000 episodes the best TD(0) curve has an error of $0.016$,
+        the best Monte Carlo curve $0.028$ (mean of 20 runs).
+  \item A constant $\alpha$ never lets the error go to zero: the estimate
+        keeps following the noise of the latest targets.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{$n$-step TD: methods in between}
+\small
+\begin{columns}[c]
+\column{.46\textwidth}
+\includegraphics[width=\textwidth,trim=325 0 0 0,clip]{week4_prediction.pdf}
+\column{.51\textwidth}
+Take $n$ real rewards before bootstrapping:
+\[
+  G_{t:t+n}=\sum_{k=0}^{n-1}\gamma^kR_{t+k+1}+\gamma^n\,V(S_{t+n}).
+\]
+$n=1$ is TD(0). When $n$ reaches the end of the episode the target is
+$G_t$: Monte Carlo.
+\end{columns}
+\medskip
+Mean error over the first 500 episodes, at the best step size for each $n$:
+\begin{center}
+\begin{tabular}{lccccc}
+\toprule
+ & $n=1$ & $n=2$ & $n=4$ & $n=8$ & Monte Carlo\\
+\midrule
+RMS error & $0.046$ & $0.048$ & $0.051$ & $0.056$ & $0.058$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item On this problem the shortest target is the best, and each method has
+        its own best step size: compare methods only after tuning each.
+  \item This is not a law. Which $n$ is best depends on the problem and on
+        how good the estimates are. We will see the opposite at the end of
+        the lecture.
+\end{itemize}
+\end{frame}
+
+\begin{insight}[why does bootstrapping help on the lake?]
+\question{From the start of the lake the random policy reaches the goal in
+1.4\% of the episodes. Consider an episode which passes through the cell
+next to the goal and then falls into a hole. What does Monte Carlo learn
+from it about the states it visited? What does TD(0) learn? Use this to
+explain the result of the experiment.}
+\answer{For Monte Carlo the return of every visited state is 0. The
+estimate of each of them is moved towards 0, also for the cell next to the
+goal, which is a good place to be. Only the rare episodes which end in the
+goal say anything else, and each says ``1''. The values are averages of many
+zeros and a few ones: high variance.
+
+For TD(0) each state is moved towards the value of its successor. A state
+which leads to the cell next to the goal inherits some of its value even in
+an episode which later fails. A success, once observed, is stored in $V$ and
+passed backwards by all later episodes which pass by. The estimates of
+neighboring states support each other.
+
+This is the strength of bootstrapping: it uses the structure of the
+problem, the fact that states lead to states. Its weakness is the same
+fact: if $V$ at the successor is wrong, the error is passed on as well.}
+\end{insight}
+
+%% =====================================================================
+\section{TD control}
+
+\begin{frame}{SARSA: on-policy TD control}
+\small
+For control without a model we need action values (week 2). Apply the TD
+idea to $q_\pi$: the target uses the action value of the next state and the
+\emph{next action which is actually taken},
+\[
+  Q(S_t,A_t)\leftarrow Q(S_t,A_t)+\alpha\,\bigl[R_{t+1}
+  +\gamma\,Q(S_{t+1},A_{t+1})-Q(S_t,A_t)\bigr].
+\]
+The update uses the five quantities
+$S_t,A_t,R_{t+1},S_{t+1},A_{t+1}$, which gave the method its name.
+
+\medskip
+\textbf{The control loop} is generalized policy iteration, one step at a
+time:
+\begin{enumerate}
+  \item in $S_t$ choose $A_t$ with the $\varepsilon$-greedy policy of the
+        present $Q$;
+  \item observe $R_{t+1}$ and $S_{t+1}$, choose $A_{t+1}$ in the same way;
+  \item update $Q(S_t,A_t)$; continue from $(S_{t+1},A_{t+1})$.
+\end{enumerate}
+\takeaway{SARSA is \textbf{on-policy}: it learns the values of the policy it
+follows, exploration included. It answers: how good is this action if I go
+on behaving as I do now?}
+\end{frame}
+
+\begin{frame}{Q-learning: off-policy TD control}
+\small
+Q-learning uses the \emph{best} action value of the next state in the
+target, whatever action is taken next:
+\[
+  Q(S_t,A_t)\leftarrow Q(S_t,A_t)+\alpha\,\bigl[R_{t+1}
+  +\gamma\max_{a'}Q(S_{t+1},a')-Q(S_t,A_t)\bigr].
+\]
+This is the Bellman \emph{optimality} equation for $q_*$ on a sampled
+transition, as TD(0) was the expectation equation.
+\begin{itemize}
+  \item The \textbf{behavior policy} which generates the data may explore
+        ($\varepsilon$-greedy). The \textbf{target policy} which is learned
+        about is the greedy one. The two differ: \textbf{off-policy}.
+  \item It answers: how good is this action if I act greedily from the next
+        state on?
+\end{itemize}
+\takeaway{Q-learning can learn the optimal values from data which were
+generated by another policy: by exploration, by an older version of the
+agent, or by somebody else.}
+\end{frame}
+
+\begin{frame}{Three targets for the next state}
+\small
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Method & The future is valued by & Learns about\\
+\midrule
+SARSA & $Q(S_{t+1},A_{t+1})$, the action taken & the behavior policy\\[3pt]
+Expected SARSA & $\sum_{a'}\pi(a'\mid S_{t+1})\,Q(S_{t+1},a')$, the average
+  & the behavior policy\\[3pt]
+Q-learning & $\max_{a'}Q(S_{t+1},a')$, the best action & the greedy policy\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item \textbf{Expected SARSA} replaces the sampled next action by its
+        average over the policy. It learns about the same policy as SARSA,
+        without the noise of the draw of $A_{t+1}$.
+  \item With a greedy $\pi$ the average is the maximum: Q-learning is
+        Expected SARSA for the greedy target policy.
+  \item All three are the Bellman equations of week 2 with a sample in place
+        of the sum over $s'$ and $r$: the expectation equation for $q_\pi$
+        (first two rows) and the optimality equation for $q_*$ (last row).
+\end{itemize}
+\medskip
+In physical control the distinction is concrete. An on-policy method values
+the controller as it actually runs during learning, random actions
+included. An off-policy method values a cleaner controller than the one
+which is collecting the data.
+\end{frame}
+
+\begin{frame}[fragile]{The three methods differ in one line}
+\small
+\begin{lstlisting}
+while not done:
+    next_state, reward, terminated, truncated, _ = env.step(action)
+    done = terminated or truncated
+    next_action = epsilon_greedy(Q, next_state, epsilon, rng)
+    if terminated:
+        future = 0.0                           # nothing after the goal
+    elif method == "sarsa":
+        future = Q[next_state, next_action]
+    elif method == "q-learning":
+        future = Q[next_state].max()
+    elif method == "expected sarsa":
+        probabilities = np.full(n_actions, epsilon / n_actions)
+        probabilities[Q[next_state].argmax()] += 1 - epsilon
+        future = probabilities @ Q[next_state]
+    Q[state, action] += alpha * (reward + gamma * future - Q[state, action])
+    state, action = next_state, next_action
+\end{lstlisting}
+\begin{itemize}
+  \item The table is updated inside the loop over the steps of an episode.
+        Nothing is stored, and nothing waits for the end.
+  \item \texttt{terminated} sets the future to zero. \texttt{truncated}
+        (week 1) does not: the task would have gone on, and its value is not
+        zero.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{On the cliff: the policy you learn about matters}
+\centering
+\includegraphics[width=\textwidth]{week4_cliff.pdf}
+
+\raggedright\small
+CliffWalking: every step costs 1; a step into the cliff costs 100 and sends
+the agent back to the start. $\varepsilon=0.1$, $\alpha=0.5$, $\gamma=1$.
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+ & SARSA & Q-learning & Expected SARSA\\
+\midrule
+reward per episode while learning (episodes 401--500) & $-26.5$ & $-50.5$ & $-20.8$\\
+greedy path after learning & $-17$ & $-13$ & $-15$\\
+\bottomrule
+\end{tabular}
+\end{center}
+Q-learning learns the shortest path, along the edge, and while it explores
+a random step now and then sends it over. SARSA knows that it explores, and
+walks at a distance.
+\end{frame}
+
+\begin{insight}[which one for an experiment?]
+\question{Q-learning found the optimal path ($-13$) but earned only half as
+much as SARSA while it was learning. Which of the two would you use (a) in
+a simulation, when only the final policy counts, and (b) on real hardware,
+where a step into the cliff is a broken sample or a quenched magnet? What
+changes if $\varepsilon$ is lowered to zero during learning?}
+\answer{(a) Q-learning. What happens during learning costs nothing, and its
+greedy policy is the optimal one.
+
+(b) SARSA, or Expected SARSA. On hardware the learning itself is the
+experiment, and the returns earned while exploring are real. An on-policy
+method values a state by what happens there \emph{with} the exploration,
+and so learns to stay away from places where a random action is
+expensive. In physical control this is often what we want.
+
+As $\varepsilon$ tends to zero the two targets coincide in the greedy
+limit. Convergence also requires sufficient visits and suitable step sizes.
+The fixed parameters here illustrate learning while exploring.
+
+The general point: ``which policy are these values about?'' has to be asked
+of every learned table and every critic. We asked it for Blackjack in
+week 2.}
+\end{insight}
+
+%% =====================================================================
+\section{The three pathways}
+
+\begin{frame}{Control: the oscillator with a table and Q-learning}
+\centering
+\includegraphics[width=\textwidth]{week4_oscillator.pdf}
+
+\raggedright\small
+The $(x,v)$ plane is divided into $n\times n$ cells on $[-2.5,2.5]^2$, and
+$Q$ has three values per cell. Q-learning with $\varepsilon$ falling from
+$0.3$ to $0.02$, $\alpha=0.2$, sampled transitions only.
+\begin{itemize}
+  \item \textbf{It works.} With $21\times21$ cells and $65\,536$ episodes
+        the greedy policy has a mean return of $-0.508$ on the test starts
+        (grid policy, $-0.478$). The table has found the switching curve where
+        episodes go, and nothing where they do not.
+  \item \textbf{Coarse cells} ($11\times11$) learn fast and stop at $-0.57$:
+        one cell contains states which need different forces.
+  \item \textbf{Fine cells} ($81\times81$) could do better, but have not
+        converged after $65\,536$ episodes: each of the $19\,683$ values has
+        to be visited many times, and no cell learns from its neighbor.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{What a table costs}
+\small
+Mean return of the greedy policy on the 256 test starts (three seeds):
+\begin{center}
+\begin{tabular}{lrcccc}
+\toprule
+ & & \multicolumn{4}{c}{training episodes}\\
+cells & values & $1024$ & $4096$ & $16\,384$ & $65\,536$\\
+\midrule
+$11\times11$ & $363$ & $-1.04$ & $-0.66$ & $-0.62$ & $-0.57$\\
+$21\times21$ & $1323$ & $-1.72$ & $-0.58$ & $-0.54$ & $-0.51$\\
+$41\times41$ & $5043$ & $-4.67$ & $-1.76$ & $-0.54$ & $-0.50$\\
+$81\times81$ & $19\,683$ & $-4.63$ & $-4.61$ & $-1.60$ & $-0.54$\\
+\midrule
+\multicolumn{2}{l}{network of week 3 (1316 parameters)} & &
+  \multicolumn{3}{l}{$-0.557$ after $3840$, $-0.492$ after $19\,200$ episodes}\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item A finer table has a better limit and needs more data to get there:
+        four times as many values need about four times as many episodes.
+  \item The network is better than every table with less data. It
+        \emph{generalizes}: one transition changes the output for all
+        nearby states.
+  \item With $d$ state variables a table has $n^d$ cells. Two variables are
+        the friendly case. This is the first reason why tables break.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Quantum technology: inverting a qubit with noisy pulses}
+\small
+A qubit starts in $|0\rangle$ and should be in $|1\rangle$ after 12 pulses.
+During pulse $t$,
+\[
+  H_t=\frac{\Delta_t}{2}\sigma_z+\frac{u_x(A_t)}{2}\sigma_x
+     +\frac{u_y(A_t)}{2}\sigma_y,\qquad
+  |\psi_{t+1}\rangle=e^{-iH_t\Delta t}\,|\psi_t\rangle,
+\]
+with a detuning $\Delta_t$ drawn anew for every pulse, uniformly in
+$[-0.6,0.6]$: the same pulse sequence gives different outcomes.
+\begin{description}
+  \item[Actions] five pulses, $(u_x,u_y)\in\{(0,0),(\pm\Omega,0),(0,\pm\Omega)\}$
+        with $\Omega=2$ and $\Delta t=0.25$
+  \item[State] the pulse number and the Bloch vector
+        $(\langle\sigma_x\rangle,\langle\sigma_y\rangle,\langle\sigma_z\rangle)$
+        in nine bins each: a coarse table, not the quantum state
+  \item[Fidelity] $F_t=|\langle1|\psi_t\rangle|^2$
+\end{description}
+On resonance an active pulse rotates the Bloch vector by $\Omega\,\Delta t=0.5$ radians, so an
+inversion needs a little more than six pulses.
+\end{frame}
+
+\begin{frame}{Two rewards with the same return}
+\small
+\begin{block}{Terminal reward}
+\[ R_N=F_N-\text{cost of all pulses},\qquad\text{all other rewards are zero.} \]
+One shot gives a bit. Repeated preparations estimate $F_N$.
+\end{block}
+\begin{block}{Shaped reward}
+\[ R_{t+1}=F_{t+1}-F_t-\text{cost of pulse }t. \]
+What a simulation can give: the gain in fidelity after every pulse.
+\end{block}
+With $\gamma=1$ the gains telescope,
+\[
+  \sum_{t=0}^{N-1}(F_{t+1}-F_t)=F_N-F_0=F_N ,
+\]
+so the two formulations give every pulse sequence the same return and rank
+all policies in the same way. But they give the learner very different
+information: with the terminal reward nothing is known until the last
+pulse.
+
+We compare Monte Carlo control, SARSA and Q-learning (the function
+\texttt{train\_table} in \texttt{tabular.py}) with both rewards.
+\end{frame}
+
+\begin{frame}{Why does shaping preserve the pulse objective?}
+\small
+The simulator supplies binned Bloch components. One projective measurement
+cannot reveal all three components of a single qubit.
+
+\medskip
+With $\gamma=1$, track accumulated cost $C_t=\sum_{j<t}c_j$ in the
+simulator and set $\Phi_t=F_t-C_t$ before termination, with $\Phi_N=0$.
+Adding $\Phi_{t+1}-\Phi_t$ gives the shaped reward even on the last step,
+\[
+ (F_N-C_N)- (F_{N-1}-C_{N-1})=F_N-F_{N-1}-c_{N-1}.
+\]
+\begin{block}{What does the policy optimize?}
+Each active pulse costs $0.005$. Six fixed pulses earn
+$0.9896-6(0.005)=0.9596$. Shaped Q-learning reaches almost the same
+fidelity ($0.9895$) but earns $0.9511$ on average.
+\end{block}
+\end{frame}
+
+\begin{frame}{The qubit: the reward decides which method can learn}
+\centering
+\includegraphics[width=.74\textwidth]{week4_qubit.pdf}
+
+\raggedright\small
+2500 training episodes, five seeds. Fidelity of the greedy policy on 500 new
+episodes:
+\begin{center}
+\begin{tabular}{lccccc}
+\toprule
+ & \multicolumn{2}{c}{Monte Carlo} & SARSA & \multicolumn{2}{c}{Q-learning}\\
+reward & terminal & shaped & shaped & shaped & terminal\\
+\midrule
+fidelity & $0.939$ & $0.974$ & $0.989$ & $0.990$ & $0.32$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item With the terminal reward Q-learning fails: bootstrapping moves the
+        information back one step per visit. Monte Carlo carries it through
+        the whole episode at once.
+  \item Six pulses along $+x$ and then waiting, with no learning, give
+        $0.990$. The learned policies have reached the obvious solution.
+\end{itemize}
+\end{frame}
+
+\begin{insight}[can the laboratory provide the shaped reward?]
+\question{The shaped reward $F_{t+1}-F_t$ made the TD methods work. It
+needs the fidelity after every pulse. Can an experiment provide it? If
+not, what are the options? And why did the shaping not change which policy
+is best?}
+\answer{In a simulation the state vector is available and the fidelity
+after each pulse costs nothing. In an experiment the fidelity is obtained
+by measuring, a measurement destroys the state, and one needs many
+repetitions for one number. In practice only the end of the sequence is
+measured. That is the terminal reward: the situation where Monte Carlo
+learning is the natural first method, as in week 3.
+
+The options: learn from complete returns; use a simulator of the device to
+supply intermediate information; or let the agent act on the record of
+earlier measurements (weeks 7 to 9).
+
+For discounted rewards add $\gamma\Phi(S_{t+1})-\Phi(S_t)$ and set
+$\Phi=0$ at termination. The extra discounted return is then
+$-\Phi(S_0)$, independent of the actions. Other bonuses can change
+which policy is optimal.}
+\end{insight}
+
+\begin{frame}{Molecular dynamics: a cooling schedule for a Lennard-Jones system}
+\small
+Sixteen particles in two dimensions with the pair potential
+$U(r)=4\,[r^{-12}-r^{-6}]$, periodic boundaries, velocity Verlet. The agent
+does not replace the dynamics. It chooses, 24 times, the target temperature
+of a weak thermostat from $\{0.12,\,0.30,\,0.60,\,1.00\}$, and six
+integration steps follow each choice.
+\begin{description}
+  \item[State] decision number, temperature bin, energy bin, previous
+        action: coarse, and only approximately Markov
+  \item[Aim] a low potential energy per particle $u$ at the end; shaped
+        reward $R_{t+1}=u_t-u_{t+1}-{}$cost of the intervention
+\end{description}
+The physical question behind it is annealing: a system which is cooled too
+fast may be trapped in a poor configuration, so that cooling later could
+pay.
+
+\medskip
+As for the qubit there is a terminal reward, $R_H=-u_H-{}$all costs, and a
+shaped one whose energy terms telescope to $u_0-u_H$.
+\end{frame}
+
+\begin{frame}{The cooling schedule: what the agents found}
+\small
+\begin{columns}[c]
+\column{.5\textwidth}
+\begin{center}
+\begin{tabular}{lc}
+\toprule
+Learned (800 episodes, 3 seeds) & final $u$\\
+\midrule
+Monte Carlo, terminal reward & $-1.818$\\
+SARSA, shaped reward & $-1.820$\\
+Q-learning, shaped reward & $-1.818$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\column{.46\textwidth}
+\begin{center}
+\begin{tabular}{lc}
+\toprule
+Fixed target, no learning & final $u$\\
+\midrule
+always $T=0.12$ & $-1.820$\\
+always $T=0.30$ & $-1.810$\\
+always $T=1.00$ & $-1.599$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{columns}
+\medskip
+\begin{itemize}
+  \item All three methods find the same answer: cool as hard as possible,
+        always. They agree with the best constant schedule to three digits.
+  \item An episode lasts $24\times6\times0.004=0.58$ time units. That is too
+        short for the particles to rearrange, so nothing is gained by
+        waiting. The problem as posed has no dilemma.
+  \item The learning worked. It is the \emph{problem} which was trivial, and
+        only the baselines could tell us.
+\end{itemize}
+\takeaway{A sequential decision problem needs a real trade-off between now
+and later. Check the constant policies before you train anything.}
+\end{frame}
+
+%% =====================================================================
+\section{TD ideas in the network of week 3}
+
+\begin{frame}{From TD errors to advantage estimates}
+\small
+In week 3 the actor was told for each action whether the outcome was better
+than expected, with the advantage $\hat A_t=G_t-\vhat(S_t)$: a complete
+return minus the critic's prediction. By the identity from the beginning of
+this lecture this is a sum of TD errors of the critic,
+\[
+  G_t-\vhat(S_t)=\sum_{l=0}^{H-t-1}\gamma^l\,\delta_{t+l},\qquad
+  \delta_t=R_{t+1}+\gamma\,\vhat(S_{t+1})-\vhat(S_t).
+\]
+The \textbf{generalized advantage estimate} puts a weight $\lambda\in[0,1]$
+on the later terms,
+\[
+  \hat A_t^{(\lambda)}=\sum_{l=0}^{H-t-1}(\gamma\lambda)^l\,\delta_{t+l}.
+\]
+\begin{description}
+  \item[$\lambda=1$] complete return minus the frozen baseline. The
+        critic drops out of the return target when $\vhat(S_H)=0$.
+  \item[$\lambda=0$] the one-step TD error $\delta_t$. Errors in the
+        successor value can bias the estimate.
+  \item[in between] mix $n$-step advantages by weighting later errors less.
+\end{description}
+In \texttt{ppo.py} this is one parameter, \texttt{Config(lam=...)}.
+\end{frame}
+
+\begin{frame}{Two decisions, one actor weight and one critic target}
+\small
+Keep the critic fixed during collection. Take rewards $(1,2)$, values
+$(0.5,1.5,0)$ and $\gamma=0.9$. Then
+$\delta_0=1+0.9(1.5)-0.5=1.85$ and $\delta_1=2-1.5=0.5$.
+\[
+ \hat A_t^{(\lambda)}=\delta_t+\gamma\lambda\hat A_{t+1}^{(\lambda)},
+ \qquad \hat A_H^{(\lambda)}=0.
+\]
+\begin{center}
+\begin{tabular}{rrr}
+\toprule
+$\lambda$ & raw advantage at $t=0$ & critic target $\hat A_0^{(\lambda)}+\vhat(S_0)$\\
+\midrule
+$0$ & $1.850$ & $2.350$\\
+$0.5$ & $2.075$ & $2.575$\\
+$1$ & $2.300$ & $2.800$\\
+\bottomrule
+\end{tabular}
+\end{center}
+Form the critic target before standardizing the actor weights.
+Zero terminal value assumes the task ends here. At an artificial cutoff
+in a continuing task, bootstrap from the last observation instead.
+\end{frame}
+
+\begin{frame}{The oscillator: comparing advantage estimates}
+\centering
+\includegraphics[width=.84\textwidth]{week4_gae.pdf}
+
+\raggedright\small
+PPO as in week 3, 120 batches, three seeds for each $\lambda$. Mean return
+on the test starts:
+\begin{center}
+\begin{tabular}{lcccccc}
+\toprule
+$\lambda$ & $0$ & $0.5$ & $0.8$ & $0.9$ & $0.95$ & $1$\\
+\midrule
+mean return & $-22.8$ & $-10.7$ & $-1.09$ & $-0.633$ & $-0.554$ & $-0.557$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item The two highest means differ by $0.003$. With three seeds per
+        setting, treat the ranking cautiously. At $\lambda=0$ and $0.5$,
+        two seeds each performed worse than the random policy.
+  \item Changing $\lambda$ affects both actor weights and critic targets.
+  \item At $\lambda=0$ seed 7 earned $-30.88$ in the archived run
+        and $-26.69$ in the PyTorch 2.7 rerun. Both are poor outcomes.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Why tables break, and what comes in their place}
+\small
+A table stores one number per state or state--action pair. It fails for
+\begin{itemize}
+  \item continuous positions and velocities (we needed bins already for two
+        variables);
+  \item molecular configurations, wave functions and density matrices,
+        sensor readings and images, histories of measurements.
+\end{itemize}
+\textbf{Function approximation} replaces the tables by functions with
+parameters,
+\[
+  V(s)\to\vhat(s;\bm{w}),\qquad Q(s,a)\to\hat q(s,a;\bm{w}),\qquad
+  \pi(a\mid s)\to\pi_{\bm{\theta}}(a\mid s),
+\]
+and the update of an entry becomes a gradient step. For TD(0),
+\[
+  \bm{w}\leftarrow\bm{w}+\alpha\,\delta_t\,\nabla_{\bm{w}}\vhat(S_t;\bm{w}),
+  \qquad\delta_t=R_{t+1}+\gamma\,\vhat(S_{t+1};\bm{w})-\vhat(S_t;\bm{w}).
+\]
+\begin{itemize}
+  \item A table is the special case with one parameter per state.
+  \item The target now depends on the parameters we are changing. It is
+        treated as a constant in the gradient (a \emph{semi-gradient}), and
+        it moves when $\bm{w}$ moves.
+  \item Bootstrapping, off-policy data and function approximation together
+        can make learning unstable. Much of deep reinforcement learning,
+        next week, consists of devices which keep it stable: target
+        networks, replay buffers, clipped objectives.
+\end{itemize}
+\end{frame}
+
+%% =====================================================================
+\section{Summary}
+
+\begin{frame}{Summary of week 4}
+\small
+\begin{itemize}
+  \item \textbf{One rule, several targets:} new $=$ old $+\,\alpha\,[$target
+        $-$ old$]$. Monte Carlo uses $G_t$, TD methods one reward and the
+        present estimate at the next state.
+  \item \textbf{TD(0)} is the Bellman expectation equation on a sampled
+        transition. It trades the variance of a complete return for a bias
+        from its own estimates. $n$-step methods and $\lambda$ interpolate.
+  \item \textbf{SARSA} learns the values of the exploring policy
+        (on-policy); \textbf{Q-learning} those of the greedy policy
+        (off-policy). On the cliff they learn different paths.
+  \item \textbf{Which is better is an empirical question:} bootstrapping won
+        on the lake and for the qubit with a shaped reward; complete returns
+        won for the qubit with a terminal reward and for the network of the
+        oscillator.
+  \item \textbf{The reward decides what can be learned.} Shaping of the form
+        $\Phi(S_{t+1})-\Phi(S_t)$ helps the learner and changes the return
+        only through the end points of the episode.
+  \item \textbf{Tables} work for the oscillator and already show their
+        limit: the data needed grow with the number of cells.
+  \item \textbf{Baselines:} six pulses for the qubit and ``always cold'' for
+        the Lennard-Jones system were as good as the learned policies.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Computer lab Friday February 12, and next week}
+\small
+\textbf{In the lab} (\texttt{week4.ipynb}):
+\begin{itemize}
+  \item Exercise 1: show that $G_t-V(S_t)=\sum_k\gamma^k\delta_{t+k}$ for a
+        fixed $V$, and that the generalized advantage estimate with
+        $\lambda=1$ is $G_t-\vhat(S_t)$.
+  \item Exercise 2: repeat the prediction experiment on the deterministic
+        grid world of week 2. Does TD(0) still beat Monte Carlo? Explain.
+  \item Exercise 3: the oscillator with a table. Add the time index to the
+        state (a few bins are enough), and compare SARSA with Q-learning.
+        How does the amount of data needed change?
+  \item Exercise 4: the qubit with stronger detuning noise, or with a
+        constant unknown detuning during an episode. Does feedback now beat
+        the fixed sequence of six pulses?
+  \item Exercise 5: make the cooling problem non-trivial (longer episodes, a
+        higher density, a larger cost of intervention), and check the
+        constant schedules first.
+\end{itemize}
+\textbf{Reading:} Sutton and Barto, chapters 6 and 7 (and section 12.1 for
+$\lambda$-returns); Lecture 3 of the lecture slides; Schulman et al.,
+arXiv:1506.02438, for generalized advantage estimates.
+
+\medskip
+\textbf{Next week:} deep reinforcement learning. Q-learning with a network
+(deep Q-networks), and policy-gradient and actor--critic methods in
+general form.
+\end{frame}
+
+\end{document}

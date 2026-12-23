@@ -15,7 +15,7 @@ moves mu with the score-function gradient of week 3: a policy gradient for
 a problem with one step per episode.
 
 References which use the model: the plain pi pulse, the composite pulse
-CORPSE (Cummins, Llewellyn and Jones 2003), and a direct numerical optimum.
+CORPSE (Cummins, Llewellyn and Jones 2003), and a multistart numerical search.
 
 Run:  python pulses.py     (prints the numbers quoted on the slides)
 """
@@ -44,7 +44,7 @@ def unitary(pulses, delta, eps=0.0):
         norm = np.linalg.norm(axis, axis=-1)
         half = 0.5 * theta * norm
         step = np.cos(half)[..., None, None] * np.eye(2) - 1j * np.sin(half)[..., None, None] \
-            * np.einsum("nmk,kij->nmij", axis / norm[..., None], PAULI)
+            * np.einsum("nmk,kij->nmij", axis / np.where(norm == 0, 1., norm)[..., None], PAULI)
         U = step @ U
     return U
 
@@ -64,22 +64,26 @@ def reward(pulses, rng, where="simulator", shots=0, eps=0.0):
     """One reward per pulse.  'simulator': exact fidelity at delta = 0.
     'randomized': exact fidelity at a random detuning, the same for the
     whole batch (the detuning drifts slowly).  'device': as 'randomized',
-    but the fidelity is estimated from `shots` single-shot measurements on
-    each of the six input states +-x, +-y, +-z."""
+    but each of 6 * shots trials independently chooses one of the six
+    input states (+-x, +-y, +-z) uniformly. The count is binomial."""
+    if where not in ("simulator", "randomized", "device"):
+        raise ValueError("unknown reward source")
+    if where == "device" and (not isinstance(shots, (int, np.integer)) or shots < 1):
+        raise ValueError("device rewards require a positive integer shot multiplier")
     n = len(pulses)
     if where == "simulator":
         return gate_fidelity(pulses, 0.0, eps)[:, 0]
     delta = rng.uniform(-DELTA_MAX, DELTA_MAX)            # one detuning for the whole batch
     f = gate_fidelity(pulses, delta, eps)[:, 0]
-    if where == "randomized" or shots == 0:
+    if where == "randomized":
         return f
     state_fidelity = (2 * f + 1) / 3              # mean over the six states: (d F + 1)/(d + 1)
-    return (3 * rng.binomial(6 * shots, state_fidelity) / (6 * shots) - 1) / 2
+    return (3 * rng.binomial(6 * shots, np.clip(state_fidelity, 0., 1.)) / (6 * shots) - 1) / 2
 
 
 def train_pulse(where="randomized", updates=600, batch=16, alpha=0.2, sigma=(0.3, 0.03), shots=10,
                 eps=0.0, start=PLAIN, seed=0):
-    """The score-function policy gradient for the mean of a Gaussian policy
+    """A standardized score-function update for the mean of a Gaussian policy
     N(mu, sigma^2).  With the rewards of a batch standardized to z_i and
     x_i = mu + sigma * noise_i, the update is
         mu <- mu + alpha * sigma * sqrt(batch) * mean_i z_i noise_i,
@@ -100,7 +104,7 @@ def train_pulse(where="randomized", updates=600, batch=16, alpha=0.2, sigma=(0.3
 
 
 def direct_optimum(restarts=20, seed=0):
-    """The best three-segment pulse for the known detuning distribution,
+    """Best three-segment candidate found for the known detuning distribution,
     by Nelder-Mead from several starts (needs SciPy)."""
     from scipy.optimize import minimize
     rng = np.random.default_rng(seed)
@@ -133,17 +137,17 @@ if __name__ == "__main__":
               f"{np.degrees(pulse[:3].sum()):.0f} degrees")
     try:
         best, value = direct_optimum()
-        print(f"  direct optimum         {value:.5f}   {describe(best)}")
+        print(f"  direct search          {value:.5f}   {describe(best)}")
     except ImportError:
-        print("  direct optimum         (needs SciPy)")
+        print("  direct search          (needs SciPy)")
     print("Policy gradient from the plain pulse, 600 updates of 16 pulses, 5 seeds (mean):")
     for label, where in (("simulator, delta = 0", "simulator"), ("randomized detuning", "randomized"),
-                         ("device, 10 shots", "device")):
+                         ("device, 60 trials", "device")):
         v = [infidelity(train_pulse(where, seed=s)[0]) for s in range(5)]
         print(f"  {label:22s} {np.mean(v):.5f}  ({min(v):.5f} to {max(v):.5f})")
     print("Policy gradient from 12 random pulses (infidelity at the start "
           f"{np.mean([infidelity(random_start(s)) for s in range(12)]):.2f} on average):")
-    for label, where in (("randomized detuning", "randomized"), ("device, 10 shots", "device")):
+    for label, where in (("randomized detuning", "randomized"), ("device, 60 trials", "device")):
         runs = [train_pulse(where, start=random_start(s), seed=s)[0] for s in range(12)]
         v = np.array([infidelity(m) for m in runs])
         print(f"  {label:22s} sorted: " + " ".join(f"{x:.4f}" for x in np.sort(v)))

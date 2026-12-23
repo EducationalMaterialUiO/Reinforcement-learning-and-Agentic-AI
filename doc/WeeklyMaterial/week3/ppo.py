@@ -55,8 +55,8 @@ class ActorCritic(nn.Module):
             if isinstance(layer, nn.Linear):
                 nn.init.orthogonal_(layer.weight, gain=np.sqrt(2))
                 nn.init.zeros_(layer.bias)
-        nn.init.orthogonal_(self.actor.weight, gain=0.01)    # start: all forces
-        nn.init.zeros_(self.actor.bias)                      # equally likely
+        nn.init.orthogonal_(self.actor.weight, gain=0.01)    # initially almost
+        nn.init.zeros_(self.actor.bias)                      # uniform probabilities
         nn.init.orthogonal_(self.critic.weight, gain=1.0)
         nn.init.zeros_(self.critic.bias)
 
@@ -69,7 +69,7 @@ def observe(x, v, t):
     """Network input: scaled position and velocity, and the fraction of the
     horizon which is left."""
     clock = np.full(len(x), 1 - t / HORIZON, np.float32)
-    return torch.as_tensor(np.stack((x / 1.5, v / 1.5, clock), axis=1))
+    return torch.as_tensor(np.stack((x / 1.5, v / 1.5, clock), axis=1), dtype=torch.float32)
 
 
 def returns_from_rewards(rewards, gamma=1.0):
@@ -185,12 +185,17 @@ def ppo_update(model, optimizer, batch, config):
 
 def network_policy(model, greedy=False):
     """The trained network in the form (x, v, t, rng) -> action indices used
-    by rollout() and evaluate() of oscillator.py.  Sampling uses torch's
-    random numbers; wrap the call in fixed_torch_seed() to make it repeatable."""
+    by rollout() and evaluate() of oscillator.py.  Sampling uses the NumPy generator
+    supplied by rollout. evaluate_network uses a separate PyTorch generator state."""
     @torch.no_grad()
     def policy(x, v, t, rng):
         dist, _ = model(observe(np.asarray(x, np.float32), np.asarray(v, np.float32), t))
-        return (dist.probs.argmax(-1) if greedy else dist.sample()).numpy()
+        if greedy:
+            return dist.probs.argmax(-1).numpy()
+        probs = dist.probs.numpy().astype(float)
+        cdf = probs.cumsum(axis=-1)
+        u = rng.random(len(probs)) * cdf[:, -1]
+        return (u[:, None] >= cdf[:, :-1]).sum(axis=1)
     return policy
 
 
@@ -220,7 +225,13 @@ def evaluate_network(model, bank, greedy=False, seed=9001, trace=False):
 def train(method="ppo", seed=7, config=None, verbose=True):
     """Train one network.  Returns the model and the history: one row per
     batch, with the validation return every fifth batch."""
+    if method not in ("reinforce", "baseline", "ppo"):
+        raise ValueError("Unknown training method")
     config = config or Config()
+    if min(config.n_episodes, config.hidden, config.updates, config.epochs, config.minibatch) < 1:
+        raise ValueError("Network width and training counts must be positive")
+    if not 0 <= config.lam <= 1:
+        raise ValueError("GAE lambda must lie in [0, 1]")
     torch.set_num_threads(1)
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed + 1000)          # starting points of training

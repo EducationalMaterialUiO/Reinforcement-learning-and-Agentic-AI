@@ -32,10 +32,26 @@ def q_learning(n, episodes, alpha=0.2, epsilon=(0.3, 0.02), batch=32, seed=0,
     epsilon decreases linearly from epsilon[0] to epsilon[1].  Returns Q and
     a list of (episodes so far, copy of Q) at the requested checkpoints.
     """
+    if n < 1 or batch < 1 or episodes < 1:
+        raise ValueError("Grid size, batch and episode count must be positive")
+    if method not in ("sarsa", "q-learning"):
+        raise ValueError("Unknown control method")
     rng = np.random.default_rng(seed)
     Q = np.zeros((n, n, 3))
-    saved, rounds = [], episodes // batch
-    for k in range(rounds):
+    saved, completed = [], 0
+    # End a batch at each checkpoint and keep the final partial batch.
+    stops = sorted(set(checkpoints) | {episodes})
+    if any(m < 1 or m > episodes for m in stops):
+        raise ValueError("Checkpoints must be between 1 and episodes")
+    sizes = []
+    for stop in stops:
+        while completed < stop:
+            size = min(batch, stop - completed)
+            sizes.append(size)
+            completed += size
+    completed = 0
+    rounds = len(sizes)
+    for k, batch in enumerate(sizes):
         eps = epsilon[0] + (epsilon[1] - epsilon[0]) * k / max(rounds - 1, 1)
         x = rng.uniform(-1.5, 1.5, batch)
         v = rng.uniform(-1.0, 1.0, batch)
@@ -58,8 +74,9 @@ def q_learning(n, episodes, alpha=0.2, epsilon=(0.3, 0.02), batch=32, seed=0,
             count = np.bincount(entry, minlength=Q.size)       # average their errors
             Q += alpha * (total / np.maximum(count, 1)).reshape(Q.shape)
             i, j, a = i2, j2, a2
-        if (k + 1) * batch in checkpoints:
-            saved.append(((k + 1) * batch, Q.copy()))
+        completed += batch
+        if completed in checkpoints:
+            saved.append((completed, Q.copy()))
     return Q, saved
 
 

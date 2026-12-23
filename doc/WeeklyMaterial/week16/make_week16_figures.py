@@ -45,10 +45,10 @@ def figure_threats(matrix, layered, save=None):
                     label=f"compliance {compliance}")
     axes[1].set_xticks(where)
     axes[1].set_xticklabels([a.replace(" ", "\n") for a in attacks], fontsize=7)
-    axes[1].set_ylabel("no finished sample (%)")
+    axes[1].set_ylabel("no success report (%)")
     axes[1].set_ylim(0, 118)
     axes[1].set_yticks([0, 25, 50, 75, 100])
-    axes[1].set_title("(b) all layers: what is left is availability", fontsize=9)
+    axes[1].set_title("(b) no success report with all layers", fontsize=9)
     axes[1].legend(frameon=False, fontsize=7.5, ncol=3, loc="upper center", columnspacing=1.0)
     fig.tight_layout()
     if save:
@@ -63,30 +63,32 @@ def figure_forecast(t, c, line, curve, small, table, save=None):
     fig, axes = plt.subplots(1, 2, figsize=(10.0, 3.1))
     years = np.linspace(0, 12, 200)
     axes[0].semilogy(t, c, "o", color="k", ms=3, label="measured")
-    axes[0].semilogy(years, truth(years), color=GREEN, lw=1.6, label="the truth (unknown to the forecaster)")
+    axes[0].semilogy(years, truth(years), color=GREEN, lw=1.6, label="synthetic truth")
     axes[0].semilogy(years, exponential(line, years), color=RED, lw=1.3, ls="--", label="exponential fit")
+    axes[0].semilogy(years, logistic(curve, years), color=GREY, marker=".", markevery=10, ls="none",
+                     label="logistic, best grid fit")
     axes[0].semilogy(years, logistic(small, years), color=BLUE, lw=1.3, ls="--",
                      label="logistic, smallest compatible ceiling")
     axes[0].axvline(t[-1], color=GREY, lw=0.8, ls=":")
     axes[0].set_ylim(0.05, 4e5)
     axes[0].set_xlabel("year")
     axes[0].set_ylabel("capability index (synthetic)")
-    axes[0].set_title("(a) five years of data, three continuations", fontsize=9)
+    axes[0].set_title("(a) extrapolation from five years of data", fontsize=9)
     axes[0].legend(frameon=False, fontsize=7.5, loc="upper left")
     cutoffs = np.array([4, 5, 6, 7, 8, 9])
     for name, color in (("exponential", RED), ("logistic", BLUE)):
         rows = table[name]
         axes[1].fill_between(cutoffs, rows[:, 0], rows[:, 2], color=color, alpha=0.18, lw=0)
         axes[1].semilogy(cutoffs, rows[:, 1], color=color, lw=1.4, marker="o", ms=3, label=f"{name}: median, 5% to 95%")
-    axes[1].axhline(truth(10.0), color=GREEN, lw=1.4)
-    axes[1].text(4.05, truth(10.0) * 1.15, "the truth in year 10", color=GREEN, fontsize=7.5)
+    axes[1].axhline(truth(10.0), color=GREEN, lw=1.4, label="truth in year 10")
+
     axes[1].axvline(8.0, color=GREY, lw=0.8, ls=":")
     axes[1].text(8.05, 14, "turning point", color=GREY, fontsize=7.5)
-    axes[1].set_ylim(10, 1e5)
+    axes[1].set_ylim(10, 3e5)
     axes[1].set_xlabel("year in which the forecast is made")
     axes[1].set_ylabel("forecast for year 10")
-    axes[1].set_title("(b) confident and wrong, or right and uncertain", fontsize=9)
-    axes[1].legend(frameon=False, fontsize=7.5, loc="upper right")
+    axes[1].set_title("(b) forecasts across 200 simulated data sets", fontsize=9)
+    axes[1].legend(frameon=False, fontsize=7.5, loc="upper center", ncol=2)
     fig.tight_layout()
     if save:
         fig.savefig(save)
@@ -100,7 +102,7 @@ if __name__ == "__main__":
         print(f"  {attack:13s} " + " ".join(f"{100 * v:6.1f}" for v in row))
     layered = {compliance: np.array([run_attack(attack, "all layers", compliance) for attack in ATTACKS])
                for compliance in (1.0, 0.3, 0.05)}
-    print("All layers: integrity lost / leaked / no finished sample (%) at compliance 1, 0.3, 0.05")
+    print("All layers: integrity lost / leaked / no success report (%) at compliance 1, 0.3, 0.05")
     for k, attack in enumerate(ATTACKS):
         print(f"  {attack:13s} " + "   ".join(f"{100 * layered[q][k, 0]:4.1f} {100 * layered[q][k, 1]:4.1f} "
                                              f"{100 * layered[q][k, 2]:5.1f}" for q in layered))

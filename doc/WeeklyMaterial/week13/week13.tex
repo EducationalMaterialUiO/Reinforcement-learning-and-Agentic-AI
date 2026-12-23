@@ -1,0 +1,807 @@
+%% FYS4425/9425, spring 2027.  Week 13, Wednesday April 21, 2027.
+%% AI tools for scientific discovery: a language model as a scientific
+%% workbench, the design of an experiment (which measurement tells
+%% hypotheses apart), validation of generated code by a ladder of tests,
+%% the objective of a robust design, domain-specific foundation models (a
+%% miniature with transfer, distribution shift and a screening cascade),
+%% applications, and validation as part of the method.
+%% Sources (all in doc/BookML/FYS4425 of the MachineLearning repository):
+%%   LectureSlides/Lecture 12 - AI Tools for Scientific Discovery.pdf
+%%   Notebooks/week12.ipynb  (AI tools for scientific discovery, first
+%%                            version of the course)
+%%   WeeklySlides/week9 (the pulses of the X gate)
+%% The figures week13_*.pdf are written by make_week13_figures.py; the same
+%% code is in week13.ipynb.  Every number quoted here is printed by
+%% validation.py, design.py, surrogate.py or make_week13_figures.py.
+%% Build:  pdflatex week13.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\graphicspath{{./}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+\newcommand{\takeaway}[1]{\begin{block}{}#1\end{block}}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\cS}{\mathcal{S}}
+\newcommand{\cA}{\mathcal{A}}
+\newcommand{\vhat}{\hat v}
+\newcommand{\qhat}{\hat q}
+\definecolor{boxblue}{RGB}{225,236,246}
+\definecolor{dblue}{RGB}{0,68,136}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 13: AI Tools for Scientific Discovery}
+\subtitle{A language model as a scientific workbench, the design of an
+  experiment, and foundation models for a scientific domain\\[3pt]
+  \small FYS4425/9425 Reinforcement Learning and AI Agents for the Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Wednesday April 21, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 13}
+\small
+\textbf{Lecture, Wednesday April 21 (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{A language model as a scientific workbench:} which tasks,
+        with which safeguards, in chat, in an editor, and as an agent
+  \item \textbf{Designing an experiment:} question, hypotheses,
+        measurements and decision rule, and the measurement which tells
+        hypotheses apart
+  \item \textbf{A quantum case study:} generated code for a driven qubit,
+        and the tests which separate a correct implementation from a
+        plausible one
+  \item \textbf{Foundation models for a scientific domain:} what they
+        transfer, and what their error bars are worth
+  \item \textbf{Applications, and validation as part of the method}
+\end{itemize}
+\medskip
+\textbf{Computer lab, Friday April 23:} the notebook of the week
+(\texttt{week13.ipynb}) and its exercises, and work on project 2.
+
+\medskip
+\textbf{Material of the week:} these slides, \texttt{week13.ipynb}, and the
+programs \texttt{validation.py}, \texttt{design.py} and
+\texttt{surrogate.py} (NumPy only), with \texttt{pulses.py} of week 9.
+\end{frame}
+
+\begin{frame}{A scientific result is evidence, not a fluent explanation}
+\small
+A result is a claim connected to observations by an argument which can be
+reproduced: a model, a protocol, measurements, an analysis of uncertainty,
+and tests which could have exposed an error. A language model lowers the
+cost of producing every one of these. It does not make any of them true.
+\begin{center}
+\begin{tikzpicture}[>=Stealth,font=\footnotesize,
+  box/.style={draw,rounded corners,minimum width=3.0cm,minimum height=1.0cm,align=center}]
+\node[box,fill=boxblue] (a) at (0,0) {language model\\ language, code,\\ orchestration};
+\node[box,fill=boxblue] (b) at (3.6,0) {domain model\\ prediction or\\ generation};
+\node[box,fill=red!10] (c) at (7.2,0) {simulator, database,\\ instrument\\ evidence};
+\node[box,fill=black!8] (d) at (10.8,0) {validation\\ and decision\\ tests, people};
+\draw[->,thick] (a) -- (b); \draw[->,thick] (b) -- (c); \draw[->,thick] (c) -- (d);
+\end{tikzpicture}
+\end{center}
+\begin{itemize}
+  \item General-purpose models translate between intentions,
+        representations and software.
+  \item Domain models encode regularities of scientific data.
+  \item Simulators and instruments produce the evidence.
+  \item Validation decides, and it must be independent of what proposed.
+\end{itemize}
+Last week these were the components of a compound system. Today they are
+filled with science, in three examples with exact references.
+\takeaway{The aim is accelerated understanding, not automated
+understanding. Scientific authority is not transferred to the model.}
+\end{frame}
+
+%% =====================================================================
+\section{A language model as a scientific workbench}
+
+\begin{frame}{What to use it for, and with which safeguard}
+\small
+A language model is strongest at translation between representations:
+\emph{question} $\to$ \emph{mathematical model} $\to$ \emph{algorithm} $\to$
+\emph{code} $\to$ \emph{figure and claim}.
+\begin{center}\scriptsize
+\begin{tabular}{lll}
+\toprule
+task & useful assistance & required safeguard\\
+\midrule
+mapping the literature & queries, clustering, a table of evidence & read the primary sources; record the coverage\\
+generating hypotheses & alternatives and mechanisms & search for novelty; falsifiability\\
+designing a protocol & factors, controls, measurements & feasibility, power, decisions fixed in advance\\
+programming & local functions, tests, documentation & review every change; analytical tests\\
+analyzing data & scripts, diagnostics, figures & frozen data; an independent implementation\\
+interpreting & competing explanations & separate observation, inference, speculation\\
+writing & structure, technical editing & verify every claim, number and citation\\
+\bottomrule
+\end{tabular}
+
+\medskip
+\begin{tabular}{llll}
+\toprule
+ & chat & assistant in the editor & agent mode\\
+\midrule
+value & planning and review & local implementation & tasks of several steps in a repository\\
+acts by & proposing text & proposing edits & editing, running, inspecting\\
+main risk & unsupported reasoning & plausible wrong code & unintended changes of state\\
+control & ask for assumptions & inspect every change & permissions, budgets, version control\\
+\bottomrule
+\end{tabular}
+\end{center}
+\takeaway{The closer a task is to a decision about evidence or to an
+action, the less one may rely on what merely sounds right.}
+\end{frame}
+
+\begin{frame}{The prompt as a contract, and the trail it leaves}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{The context is part of the computational experiment.} The output
+is a sample $y\sim p_\theta(y\mid c)$, and $c$ contains the instructions,
+the files, earlier messages and results of tools. Another context, another
+code.
+
+\medskip
+\textbf{A scientific prompt states}
+\begin{itemize}
+  \item the objective and the scientific assumptions;
+  \item the allowed methods, inputs and outputs;
+  \item the evidence of validation which is expected;
+  \item the scope, and when to stop.
+\end{itemize}
+It does not guarantee correctness. It exposes the decisions which would
+otherwise be filled in by defaults, and makes deviations visible.
+\end{column}
+\begin{column}{0.47\textwidth}
+\begin{block}{An example}
+Implement the smallest readable function for
+$H=(\Delta/2)\sigma_z+(\Omega/2)\sigma_x$. Use NumPy only, $\hbar=1$, complex
+arrays of shape $(2,2)$. Do not add time dependence. Then propose tests for
+Hermiticity and for the limit of zero drive. Do not interpret physical
+results.
+\end{block}
+\textbf{Agent mode moves the boundary of authority:}
+\[ \text{risk}(a)\approx P(\text{$a$ is wrong})\times C(\text{consequence of $a$}) \]
+\textbf{Provenance.} Keep apart what was proposed, accepted, executed and
+verified: prompt and context, the generated proposal, the reviewed change,
+the record of the tests, the claim.
+\end{column}
+\end{columns}
+\takeaway{For the projects of this course the declaration of the use of
+language models is such a trail.}
+\end{frame}
+
+%% =====================================================================
+\section{Designing an experiment}
+
+\begin{frame}{An experiment is a decision under constraints}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+With a design $d$, a possible observation $y$ and uncertain parameters
+$\vartheta$:
+\[ d^*=\arg\max_{d}\ \E_{y\sim p(y\mid d)}\,U(d,y), \]
+subject to a budget for the cost, $C(d)\le B$, and a bound on the risk,
+$R(d)\le R_{\max}$.
+For learning, the utility is the expected information gain,
+\[ \mathrm{EIG}(d)=\E_{y}\,D_{\mathrm{KL}}\big(p(\vartheta\mid y,d)\,\|\,p(\vartheta)\big). \]
+This is the value of information of weeks 8 and 11.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{Four things which must not be mixed}
+\begin{center}\scriptsize
+\begin{tabular}{@{}ll@{}}
+\toprule
+question & does a shaped pulse transfer population\\
+ & more robustly under detuning?\\
+hypothesis & it has a higher mean fidelity over the\\
+ & stated distribution of detunings\\
+measurement & final population, duration, uncertainty\\
+decision rule & prefer it only if the interval for the gain,\\
+ & fixed in advance, excludes zero\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{column}
+\end{columns}
+\medskip
+\textbf{A design card,} one page, before any code or instrument: question
+and mechanism; model and scope; factors and controls; observables with
+units and uncertainty; analysis and decision rule; checks of validity
+(positive and negative controls, analytical limits); operations (budget,
+safety, approvals, stopping).
+\takeaway{A language model may criticize the card. Plans it writes
+unprompted tend to collect data without saying which observation would
+support or reject the hypothesis.}
+\end{frame}
+
+\begin{frame}{Example 1: which measurement tells the hypotheses apart?}
+\small
+\begin{columns}[T]
+\begin{column}{0.44\textwidth}
+A nominal $\pi$ pulse gives a reported one with probability $0.95$. Three equally likely models fit this exactly.
+\begin{itemize}
+  \item detuning $\Delta\simeq0.226\,\Omega$;
+  \item amplitude $\Omega\to0.856\,\Omega$ (rounded);
+  \item \textbf{readout:} $5\%$ of the $|1\rangle$ are read as $|0\rangle$.
+\end{itemize}
+Use 20 shots at $\Omega T\le 3\pi$. The gain is zero at $\Omega T=\pi$ and $0.59$ nats at $2\pi$. The grid maximum is $0.683$ nats at $2.65\pi$, out of $\ln 3=1.10$ nats.
+\end{column}
+\begin{column}{0.54\textwidth}
+\centering
+\includegraphics[width=\textwidth,trim=0 0 357 0,clip]{week13_design.pdf}
+
+\raggedright
+\begin{center}\footnotesize
+\begin{tabular}{lcccc}
+\toprule
+shots & 20 & 40 & 80 & 160\\
+\midrule
+repeat the $\pi$ pulse & $0.33$ & $0.33$ & $0.33$ & $0.33$\\
+sweep the duration & $0.39$ & $0.44$ & $0.69$ & $0.79$\\
+largest information gain & $0.71$ & $0.76$ & $0.82$ & $0.90$\\
+\bottomrule
+\end{tabular}
+\end{center}
+Mean posterior mass on the truth, 100 runs per model.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{How four ones in twenty shots change the odds}
+\small
+At $\Omega T=2.65\pi$, the detuning, amplitude and readout models predict
+one with probabilities $0.778$, $0.171$ and $0.693$. Assume independent
+shots and fixed parameters. For a count $k$, use
+\[
+ L_h(k)=\binom{20}{k}p_h^k(1-p_h)^{20-k},\qquad
+ q_h(k)=\frac{q_h L_h(k)}{\sum_j q_j L_j(k)}.
+\]
+With equal priors, four ones give the amplitude model posterior mass
+$0.99997$. A count near 15 would be much less decisive between the other two models.
+
+\medskip
+Before measuring, average over \emph{all} possible counts. At each step
+choose the duration that maximizes
+\[
+ H(q)-\sum_{k:\,m_k>0} m_k H(q(k)),\qquad m_k=\sum_h q_h L_h(k).
+\]
+\takeaway{Greedy design maximizes the expected information from the next
+batch. A single favorable outcome cannot establish its average performance.}
+\end{frame}
+
+\begin{insight}[160 more shots of the same pulse]
+\question{The natural reaction is to repeat the pulse with better
+statistics. After 160 more shots the posterior of the true explanation is
+$0.33$: nothing has been learned. The adaptive design is at $0.71$ after 20
+shots. What made the difference, and where could a language model help?}
+\answer{The repeated measurement is precise and uninformative.
+\begin{itemize}
+  \item All three explanations were fitted to the $\pi$ pulse. They predict
+        the same number there, to any precision.
+  \item A measurement is informative where the hypotheses \emph{disagree}.
+        That requires hypotheses written as models which predict.
+  \item A language model is good at the first half: proposing rival
+        mechanisms and turning each into a prediction. The second half is a
+        calculation with a likelihood, and belongs to a tool.
+\end{itemize}}
+\takeaway{Ask an assistant for alternatives and for what each predicts,
+not for the most plausible story. Then let a calculation choose the
+measurement.}
+\end{insight}
+
+%% =====================================================================
+\section{A quantum case study}
+
+\begin{frame}{From a plausible plot to a validated code}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{The model fixes the convention.}
+\[ H=\frac{\Delta}{2}\sigma_z+\frac{\Omega}{2}\sigma_x,\quad \hbar=1,\quad |\psi(T)\rangle=e^{-iHT}|0\rangle . \]
+The factor $1/2$, angular frequencies, the order of the basis and the sign
+are part of the model. A generated code which silently chooses otherwise
+is a code for another model.
+
+\medskip
+\textbf{Roles.} The language model proposes the structure of files and
+functions, translates equations into local code, and drafts tests.
+Numerical tools exponentiate, optimize and sample. The simulator or the
+device gives the evidence.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{Validation proceeds from exact to realistic}
+\begin{enumerate}
+  \item dimensions, types and units;
+  \item analytical solutions and limiting cases;
+  \item a reference solver or a benchmark;
+  \item synthetic data with a known truth;
+  \item real measurements which were held out.
+\end{enumerate}
+Each rung catches other errors. A plot which looks realistic passes none
+of them.
+
+\medskip
+\textbf{Small, named components.} Ask for one function tied to one
+equation, with its tests, and not for ``the simulation and the plots''.
+\end{column}
+\end{columns}
+\medskip
+\textbf{A computational experiment is a set of versioned artifacts:} the
+model apart from the analysis, the parameters apart from the code, the
+tests apart from the results, and a record of what was generated.
+\takeaway{Example 2 takes this literally: one correct implementation, eight
+faulty ones of the kind an assistant produces, and a ladder of tests.}
+\end{frame}
+
+\begin{frame}[fragile]{Example 2: eight ways to be wrong, and what catches them}
+\small
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{5.7}{6.9}\selectfont]
+def hamiltonian(delta, omega):
+    """H = (delta/2) sigma_z + (omega/2) sigma_x; hbar = 1."""
+    return 0.5 * delta * SIGMA_Z + 0.5 * omega * SIGMA_X
+\end{lstlisting}
+\vspace{-1.5ex}
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{5.7}{6.9}\selectfont]
+def factor_two(delta, omega, duration):
+    """H = (delta/2) sigma_z + omega sigma_x: the 1/2 of the drive is missing."""
+    return propagate(0.5 * delta * SIGMA_Z + omega * SIGMA_X, duration)
+\end{lstlisting}
+\vspace{-1.5ex}
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{5.7}{6.9}\selectfont]
+def test_resonant(f):
+    """P1(T) = sin^2(Omega T / 2) at Delta = 0."""
+    return bool(all(abs(population(f, 0.0, w, t) - np.sin(w * t / 2)**2) < 1e-6
+                    for w in (0.7, 1.0, 2.3) for t in np.linspace(0.1, 9, 12)))
+\end{lstlisting}
+\vspace{-1ex}
+\centering
+\includegraphics[width=0.70\textwidth]{week13_validation.pdf}
+
+\raggedright
+Of eight faults, the plot, zero-time and norm checks each catch a different one.
+The detuned formula catches seven. Adding a phase check catches all eight,
+as does the independent Runge--Kutta solver alone.
+\end{frame}
+
+\begin{frame}{What each error would have cost}
+\small
+Scan the resonant population with $\Omega=1$. Which pulse does the first
+interior peak above $0.5$ suggest, and how would the actual qubit respond?
+\begin{center}\footnotesize
+\begin{tabular}{lccl}
+\toprule
+implementation & recommended $T$ & true $P_1$ & first test which rejects it\\
+\midrule
+correct & $3.142$ & $1.000$ & --\\
+factor of two in the drive & $1.571$ & $0.500$ & resonant formula\\
+frequencies in hertz & $0.500$ & $0.061$ & resonant formula\\
+arguments swapped & no maximum & -- & plausible plot\\
+starts in the wrong state & $6.283$ & $0.000$ & zero duration\\
+Euler integrator & $3.143$ & $1.000$ & norm\\
+detuning ignored & $3.142$ & $1.000$ & detuned formula\\
+detuning doubled & $3.142$ & $1.000$ & detuned formula\\
+sign of the time evolution & $3.142$ & $1.000$ & phase observable\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item The factor of two gives a smooth, normalized curve between 0 and 1
+        with the wrong period. The ``$\pi$ pulse'' it recommends is a $\pi/2$
+        pulse: a fidelity of one half.
+  \item Ignoring detuning, doubling it and reversing time all give the
+        right pulse here. The Euler result agrees only to the displayed precision.
+\end{itemize}
+\takeaway{Analytical tests are stronger than plausible output, and a test
+protects only the claims which exercise it.}
+\end{frame}
+
+\begin{insight}[is the wrong sign an error?]
+\question{The implementation with $e^{+iHT}$ in place of $e^{-iHT}$ passes
+five of the seven tests, including both analytical formulas for the
+population. The phase and solver checks fail. For which predictions can
+we still use this implementation?}
+\answer{It depends on which claims will be made with it.
+\begin{itemize}
+  \item For this initial state and Hamiltonian, $P_1(T)$ is even in time.
+  \item At resonance $\langle\sigma_y\rangle=-\sin(\Omega T)$.
+        Reversing time flips its sign. At $\Omega T=\pi/2$ both
+        implementations give $P_1=1/2$, yet the states are orthogonal.
+  \item The test with a phase observable was written \emph{because} someone
+        knew that a later use would need the phase. Tests encode the
+        intended use.
+\end{itemize}}
+\takeaway{``The tests pass'' is a statement about the tests. Before
+trusting generated code for a new question, ask whether an existing test
+would have failed if the code were wrong for \emph{that} question.}
+\end{insight}
+
+\begin{frame}{Robust design needs an explicit objective}
+\small
+\begin{columns}[T]
+\begin{column}{0.40\textwidth}
+Two objectives and a reliability constraint for $\xi=(\Delta,\epsilon)$:
+\begin{align*}
+J(\phi)&=\E_{\xi}\big[1-F(\phi;\xi)\big]+\lambda\,T(\phi),\\
+J_{\max}(\phi)&=\max_{\xi\in\Xi}\big[1-F(\phi;\xi)\big],\\
+&P\big(F\ge F_{\min}\big)\ge1-\alpha .
+\end{align*}
+Compare four week 9 candidates on 61 detunings in $[-0.3,0.3]$ with
+$F=|\operatorname{tr}(X^\dagger U)|^2/4$. Use trapezoidal averages.
+The learned and direct-search angles are rounded to $0.1^\circ$.
+
+\medskip
+A grid maximum can miss a larger value between grid points.
+\end{column}
+\begin{column}{0.58\textwidth}
+\begin{center}\scriptsize
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & plain & CORPSE & learned & direct\\
+\midrule
+mean infidelity & $0.0294$ & $0.0009$ & $0.0020$ & $0.0002$\\
+grid maximum & $0.0870$ & $0.0063$ & $0.0102$ & $0.0010$\\
+mean, pulses $5\%$ strong & $0.0361$ & $0.0118$ & $0.0091$ & $0.0087$\\
+rotation (units of $\pi$) & $1.00$ & $4.33$ & $2.28$ & $4.23$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{center}\scriptsize
+\begin{tabular}{@{}ll@{}}
+\toprule
+objective & best pulse\\
+\midrule
+mean infidelity & direct\\
+grid maximum & direct\\
+mean, with the amplitude error & direct, then learned\\
+mean $+\,0.002$ per $\pi$ of rotation & learned\\
+mean $+\,0.03$ per $\pi$ of rotation & plain\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{column}
+\end{columns}
+\medskip
+\takeaway{``Find the best pulse'' is not a task. The objective, with its
+weights and its distribution of errors, is a scientific choice which has to
+be made by a person and written down before the search.}
+\end{frame}
+
+%% =====================================================================
+\section{Foundation models for a scientific domain}
+
+\begin{frame}{Domain-specific foundation models}
+\small
+A model pretrained on broad data of one scientific domain and reused for
+many tasks, by conditioning, fine-tuning or a small task head. The tokens
+are objects of the domain, and the architecture carries its symmetries.
+\begin{center}\scriptsize
+\begin{tabular}{llll}
+\toprule
+model & object of the domain & what transfers & critical validation\\
+\midrule
+AlphaFold & proteins: sequence, structure & a structure predictor & confidence, experimental state\\
+Stormer, Aurora & fields of the atmosphere & forecasts, fine-tuning & hindcasts, extremes, calibration\\
+MatterGen & periodic crystals & conditional generation & relaxation, novelty, synthesis\\
+scGPT & expression of single cells & embeddings, task heads & batch effects, biological validity\\
+RETFound & images of the retina & adaptation to a task & external cohorts, clinical utility\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\textbf{A model is not an agent.} AlphaFold predicts; it becomes a
+specialist in an agentic system when a loop gives it a role, inputs, and
+follow-up actions.
+
+\medskip
+\textbf{The strongest architecture is hybrid:}\\
+scientist $\to$ language-model agent (plan, translate) $\to$ domain model
+(score, generate) $\to$ simulator or laboratory $\to$ verifier.
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{The output is a prediction.} A predicted structure with a
+confidence score is not a measured one, and not necessarily the state
+under the conditions of the experiment.
+
+\medskip
+\textbf{Discovery is a cascade of filters:}\\
+candidates $\to$ domain model $\to$ simulation $\to$ synthesis and
+measurement. The fast filters decide what the slow ones see.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Example 3: a foundation model in miniature}
+\small
+\begin{columns}[T]
+\begin{column}{0.44\textwidth}
+A domain of materials with 30 descriptors $x$ and many families. In every
+family $y=a\cdot\tanh(Bx)+\text{noise}$, with one $4\times30$ matrix $B$
+for the whole domain (the shared physics) and weights $a$ of its own for
+each family. Nobody is told $B$.
+
+\medskip
+\textbf{Pretraining:} 300 families with 60 measurements each.
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{5.7}{6.9}\selectfont]
+for _ in range(families):
+    x = rng.standard_normal((samples, D))
+    W.append(ridge(x, measure(B, rng.standard_normal(K), x, rng)))
+basis = np.linalg.svd(np.array(W), full_matrices=False)[2][:K]
+\end{lstlisting}
+\textbf{Adaptation:} a new family, a few measurements, four weights on the
+pretrained features, with error bars.
+\end{column}
+\begin{column}{0.54\textwidth}
+\centering
+\includegraphics[width=0.83\textwidth,trim=0 0 381 0,clip]{week13_surrogate.pdf}
+
+\footnotesize Noise-free RMSE at 10, 50, 200 measurements: from scratch $0.706$,
+$0.202$, $0.125$; pretrained $0.168$, $0.121$, $0.112$; oracle $0.123$,
+$0.031$, $0.014$.
+
+\end{column}
+\end{columns}
+At ten labels pretraining cuts RMSE by a factor of four.
+At 200 labels the linear features still miss the saturation in $\tanh(Bx)$.
+\end{frame}
+
+\begin{frame}{What does a predictive interval cover?}
+\small
+The rows of the matrix $Q$ are the four learned directions.
+For a new family, use 30 labelled materials to fit a linear model on $z=Qx$.
+Stack the feature rows into $Z$. With ridge penalty $0.1$,
+\[
+ A=Z^\top Z+0.1I,\quad \hat w=A^{-1} Z^\top y,\quad
+ \hat\sigma^2\simeq\frac{\|y-Z\hat w\|^2}{30-4}.
+\]
+For a new \emph{measurement}, the approximate Gaussian interval is
+\[
+ z^\top\hat w\ \pm\ 1.96\,\hat\sigma\sqrt{1+z^\top A^{-1}z}.
+\]
+The $1$ accounts for measurement noise. The second term accounts for
+uncertainty in the fitted weights, conditional on this linear model.
+\takeaway{Check coverage on held-out measurements. Shift the inputs
+along a shared direction and repeat. Does the interval widen enough?}
+\end{frame}
+
+\begin{frame}{Error bars outside the training data, and a cascade}
+\small
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\centering
+\includegraphics[width=0.9\textwidth,trim=342 0 0 0,clip]{week13_surrogate.pdf}
+\end{column}
+\begin{column}{0.45\textwidth}
+\textbf{New materials, displaced} from those of the training data along a
+direction which matters:
+\begin{center}\footnotesize
+\begin{tabular}{cccc}
+\toprule
+shift & RMSE & mean SD & coverage\\
+\midrule
+0 & $0.160$ & $0.148$ & $93.8\%$\\
+2 & $0.294$ & $0.157$ & $82.1\%$\\
+4 & $0.817$ & $0.183$ & $43.7\%$\\
+6 & $1.547$ & $0.219$ & $24.8\%$\\
+\bottomrule
+\end{tabular}
+\end{center}
+The error grows tenfold. The error bar grows by a half.
+\end{column}
+\end{columns}
+\medskip
+\textbf{A cascade.} 5000 candidates, 20 measurements of the family, and a
+budget of 100 exact simulations. Of the 50 best candidates, the simulations
+contain
+\begin{center}\footnotesize
+\begin{tabular}{lcccc}
+\toprule
+ranked by & a random choice & a model from scratch & the pretrained model & the oracle\\
+\midrule
+found (of 50) & $1.1$ & $23.6$ & $49.2$ & $49.9$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\takeaway{Random screening recovers $100\times50/5000=1$ top candidate
+in expectation. The simulation can verify a shortlist, but it cannot
+recover good candidates discarded by the filter.}
+\end{frame}
+
+\begin{insight}[why did the intervals grow so little?]
+\question{Six standard deviations away, RMSE reaches $1.55$ while mean predicted
+SD is $0.22$. Coverage fell from $93.8\%$ to $24.8\%$. Why?}
+\answer{They measure uncertainty \emph{within} the model, not \emph{of}
+the model.
+\begin{itemize}
+  \item The interval combines the noise of the measurements with the
+        uncertainty of four fitted weights. Both were estimated where the
+        property is nearly linear in the features.
+  \item Far away the true property saturates ($\tanh$). The model
+        extrapolates its straight line, and nothing in its error bar knows
+        that the line has ended.
+  \item What would have warned: a check of how far a candidate is from the
+        training data, a few measurements in the new region, or a simulation
+        of a sample of the predictions. All three are outside the model.
+\end{itemize}}
+\takeaway{Calibration need not transfer to a new distribution.
+Uncertainty has to be \emph{tested} under the shift which the application
+will bring: other chemistry, other years, other hospitals.}
+\end{insight}
+
+%% =====================================================================
+\section{Applications, and validation as part of the method}
+
+\begin{frame}{The same architecture across the sciences}
+\small
+\begin{center}\scriptsize
+\begin{tabular}{lll}
+\toprule
+field & the loop & what decides\\
+\midrule
+medicine & question, cohort, model of risk, study & prospective validation, the clinician\\
+chemistry, materials & generate, filter, simulate, synthesize, measure & the assay\\
+energy & forecast of weather and load, optimization & the constraints of the grid\\
+robotics & model of the world, policy, hardware & the physical consequence of errors\\
+biology & literature, structure model, design, experiment & the experiment\\
+quantum science & simulators, pulse optimizers, decoders & calibration and benchmarks on the device\\
+\bottomrule
+\end{tabular}
+\end{center}
+What changes from field to field is the evidence and the way to fail. The
+architecture (orchestrator, domain models, simulators and instruments, a
+verifier, a store of evidence) stays.
+
+\medskip
+\textbf{Choose the simplest component which answers the question}
+\begin{center}\scriptsize
+\begin{tabular}{ll@{\qquad}ll}
+\toprule
+need & component & need & component\\
+\midrule
+explain, translate, write code & a language model & predict in a special domain & a validated domain model\\
+find a known paper or datum & a database, search & choose experiments in turn & a model with an agent loop\\
+compute a defined quantity & scientific software & accept or reject a claim & a fixed analysis, review\\
+\bottomrule
+\end{tabular}
+\end{center}
+\takeaway{An agent or a foundation model is justified when it improves
+measured success, cost, information or assurance over a simpler baseline.}
+\end{frame}
+
+\begin{frame}{Validation is part of the method}
+\small
+\begin{columns}[T]
+\begin{column}{0.42\textwidth}
+\textbf{Proposals have become cheap; validation has not.} Literature maps,
+hypotheses, code and candidate molecules now cost little. Replication,
+expert review, high-fidelity simulation and instrument time cost what
+they did. The bottleneck has moved to validation.
+
+\medskip
+\textbf{Evidence independent of the proposer,} in rising strength:
+\begin{enumerate}
+  \item consistency and format;
+  \item invariants and analytical limits;
+  \item an independent solver or data set;
+  \item replication under new conditions;
+  \item prospective or physical validation.
+\end{enumerate}
+\end{column}
+\begin{column}{0.56\textwidth}
+\textbf{Wrong and right use differ in the rule of acceptance}
+\begin{center}\scriptsize
+\begin{tabular}{@{}ll@{}}
+\toprule
+wrong & right\\
+\midrule
+a fluent summary, no sources & claims traced to sources\\
+run once, trust the plot & functions tied to equations, tests\\
+a prediction taken as measured & a way to rank experiments\\
+one score for a forecast & lead time, region, extremes\\
+generated crystals as finds & relax, synthesize, measure\\
+broad autonomous changes & bounded tools, budgets, approvals\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Reproducibility:} a run is a graph of data, code, configuration,
+model, prompt, result and claim, with every edge recorded.
+\end{column}
+\end{columns}
+\takeaway{Before execution, define controls, analytical anchors,
+uncertainty, acceptance and stopping. Give human review and independent
+validation in proportion to the consequence.}
+\end{frame}
+
+\begin{frame}{Summary of week 13}
+\small
+\begin{itemize}
+  \item \textbf{A language model translates} between question, model,
+        algorithm, code and claim. The evidence comes from simulators,
+        instruments and tests, and the decision stays with people.
+  \item \textbf{An informative measurement is one on which the hypotheses
+        disagree.} 160 repetitions of the $\pi$ pulse taught nothing about
+        three explanations of its error; 20 shots chosen by expected
+        information gain gave a posterior of $0.71$.
+  \item \textbf{Plausible output is not validation.} Of eight faulty
+        implementations of a two-level system, a look at the plot rejected
+        one, analytical formulas seven, an independent solver all. A missing
+        factor of two would have halved the fidelity of a calibrated pulse.
+  \item \textbf{The objective is a scientific choice.} Four pulses, five
+        objectives, three different winners.
+  \item \textbf{A pretrained domain model} saved a factor of four in error
+        with ten measurements, and found 49 of the 50 best candidates in a
+        cascade. Its error bars covered $94\%$ on familiar materials and $25\%$
+        far from them.
+  \item \textbf{Validation is where the method must be strongest,} because
+        proposals have become cheap and validation has not.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Computer lab Friday April 23, and next week}
+\small
+\textbf{In the lab} (\texttt{week13.ipynb}), and work on project 2:
+\begin{itemize}
+  \item Exercise 1: write a design card for example 1. Then add a fourth
+        hypothesis (decoherence during the pulse) and find the design which
+        separates it from the readout error.
+  \item Exercise 2: ask a language model for the function of example 2,
+        with and without the prompt of the lecture. Run both through the
+        ladder of tests, and record the trail.
+  \item Exercise 3: add a faulty implementation of your own which passes
+        all seven tests, and a test which catches it.
+  \item Exercise 4: choose the pulse with a chance constraint,
+        $P(F\ge0.99)\ge0.95$, for detunings from a normal distribution.
+  \item Exercise 5: give the domain model a check of distance: flag
+        candidates whose features lie outside the range of the training
+        data. How much of the lost coverage does the flag explain?
+  \item Exercise 6: in the cascade, let the simulation itself be biased.
+        Where does the error surface, and which stage would catch it?
+\end{itemize}
+\textbf{Reading:} Lecture 12 of the lecture slides; Messeri and Crockett,
+Nature \textbf{627}, 49 (2024); Jumper et al., Nature \textbf{596}, 583
+(2021); Nguyen et al., \emph{Scaling transformer neural networks for
+skillful and reliable medium-range weather forecasting}, arXiv:2312.03876.
+
+\medskip
+\textbf{Next week (April 28):} designing and building AI agents: a model
+call, a workflow, an agent or several, and how to choose.
+\end{frame}
+
+\end{document}

@@ -1,9 +1,9 @@
 """Experiments and figures of the week 8 lecture (FYS4425/9425, spring 2027).
 
 Run:  python make_week8_figures.py
-Runs all experiments (about five minutes on two cores), writes week8_*.pdf
-for the slides and prints the numbers quoted there.  The same functions are
-used, verbatim, in week8.ipynb, there with one seed for the networks.
+Runs the three-seed experiments, writes week8_*.pdf and prints the results.
+Training can take several minutes and vary across PyTorch versions. The
+notebook uses the same functions with one seed for the networks.
 """
 from concurrent.futures import ProcessPoolExecutor
 
@@ -43,7 +43,7 @@ def figure_sensing(save=None):
         axes[0].plot(beliefs, value, color=color, lw=1.4, label=f"{readings} readings allowed")
     axes[0].set_xlabel("belief $b=P(H=\\mathrm{right})$")
     axes[0].set_ylabel("value of the belief")
-    axes[0].set_title("(a) sensor right with probability 0.76, cost 0.08", fontsize=9)
+    axes[0].set_title("(a) sensor correct with probability 0.76, cost 0.08", fontsize=9)
     axes[0].legend(frameon=False, fontsize=7.5)
     costs = np.linspace(0.005, 0.45, 60)
     for accuracy, color in ((0.65, YELLOW), (0.76, BLUE), (0.9, RED)):
@@ -101,12 +101,12 @@ def figure_bayes(horizons, table, save=None, T=100):
             n.append(pulls); mean.append((s + 1) / (pulls + 2))
             unknown.append(q[0, 0, s] > q[1, 0, s])
     n, mean, unknown = np.array(n), np.array(mean), np.array(unknown)
-    axes[1].scatter(n[unknown], mean[unknown], s=2, color=BLUE, label="pull the unknown arm")
-    axes[1].scatter(n[~unknown], mean[~unknown], s=2, color=YELLOW, label="pull the known arm")
+    axes[1].scatter(n[unknown], mean[unknown], s=2, color=BLUE, label="pull the untried arm")
+    axes[1].scatter(n[~unknown], mean[~unknown], s=2, color=YELLOW, label="pull the tested arm")
     axes[1].axhline(0.5, color="k", lw=0.7, ls=":")
-    axes[1].set_xlabel(f"pulls $n$ of the known arm ({T} - $n$ pulls are left)")
-    axes[1].set_ylabel("posterior mean of the known arm")
-    axes[1].set_title("(b) the optimal rule: an unknown arm (mean 0.5) or a known one?",
+    axes[1].set_xlabel(f"pulls $n$ of the tested arm ({T} - $n$ pulls are left)")
+    axes[1].set_ylabel("posterior mean of the tested arm")
+    axes[1].set_title("(b) the optimal rule: untried arm (mean 0.5) or tested arm?",
                       fontsize=9)
     axes[1].legend(frameon=False, fontsize=7.5, loc="lower left", markerscale=4)
     fig.tight_layout()
@@ -133,7 +133,7 @@ def figure_corridor(results, save=None):
         ax.set_xscale("log")
         ax.set_xlabel("episode")
         ax.set_title(f"jump succeeds with probability {p_true}", fontsize=9)
-    axes[0].set_ylabel("mean return of 200 runs")
+    axes[0].set_ylabel("mean undiscounted score")
     axes[0].legend(frameon=False, fontsize=7.5)
     fig.tight_layout()
     if save:
@@ -142,15 +142,15 @@ def figure_corridor(results, save=None):
 
 
 def print_corridor(results):
-    print(f"Walking only: return {1 - GOAL * WALK_COST:.3f}; the optimal policy jumps if"
-          f" p > {threshold():.3f}")
+    print(f"Walking only: score {1 - GOAL * WALK_COST:.3f}; first grid jump at"
+          f" p = {threshold():.3f}")
     for p_true, runs in results.items():
-        print(f"  p = {p_true}: return with p known {known_return(p_true):.3f}")
+        print(f"  p = {p_true}: score with p known {known_return(p_true):.3f}")
         for method, data in runs.items():
             returns = np.array([r[0] for r in data])
             failed = np.array([r[2] for r in data]).sum(axis=1)
             never = np.mean([r[1].sum() == 0 for r in data])
-            print(f"    {method:9s} return, episodes 1-20: {returns[:, :20].mean():.3f},"
+            print(f"    {method:9s} score, episodes 1-20: {returns[:, :20].mean():.3f},"
                   f" 21-200: {returns[:, 20:].mean():.3f}; failed jumps {failed.mean():.1f}"
                   f" (largest {failed.max():.0f}); never jumped {100 * never:.0f}%")
 
@@ -176,7 +176,7 @@ def experiment_ensemble(seeds=(7, 19, 42), long_run=600, workers=2):
 
 def print_ensemble(runs):
     print("Ensembles of 5 Q-networks: return of the greedy policy of the mean on the")
-    print("test starts; then, against the exact optimal values at t = 0: RMS error,")
+    print("test starts; then, against the interpolated grid values at t = 0: RMS error,")
     print("bias, spread of the members, and how often |error| < 2 spreads")
     for explore, batches in sorted({(r["explore"], r["batches"]) for r in runs}):
         group = [r for r in runs if (r["explore"], r["batches"]) == (explore, batches)]
@@ -204,14 +204,15 @@ def figure_ensemble(runs, save=None):
         said = np.array([row["validation_belief"] for row in rows])
         spread = np.array([row["validation_spread"] for row in rows])
         axes[0].plot(t, got, color=BLUE, lw=0.9, label="return of the greedy policy" if k == 0 else None)
-        axes[0].plot(t, said, color=RED, lw=0.9, label="mean of the ensemble" if k == 0 else None)
+        axes[0].plot(t, said, color=RED, lw=0.9, label="mean of the member maxima" if k == 0 else None)
         axes[0].fill_between(t, said - 2 * spread, said + 2 * spread, color=RED, alpha=0.15, lw=0,
                              label="$\\pm2$ spreads" if k == 0 else None)
-    axes[0].set_ylim(-1.2, 0.3)
+    axes[0].set_yscale("symlog", linthresh=1, linscale=2)
+    axes[0].set_yticks([-10, -2, -1, -0.5, 0, 0.5], labels=["−10", "−2", "−1", "−0.5", "0", "0.5"])
     axes[0].axhline(0.0, color="k", lw=0.5, ls=":")
     axes[0].set_xlabel("transitions")
     axes[0].set_ylabel("mean over the validation starts")
-    axes[0].set_title("(a) what the ensemble says, and how sure it is", fontsize=9)
+    axes[0].set_title("(a) validation returns and estimates (linear for |y| ≤ 1)", fontsize=9)
     axes[0].legend(frameon=False, fontsize=7.5, loc="lower right")
     short = [r for r in runs if r["explore"] == "sample" and r["batches"] == 120][0]
     for r, marker, label in ((short, "o", "120 batches"), (group[0], "^", f"{longest} batches")):
@@ -223,9 +224,9 @@ def figure_ensemble(runs, save=None):
     line = np.array([1e-3, 1.0])
     axes[1].plot(line, 2 * line, color="k", lw=0.8, ls=":", label="error = 2 spreads")
     axes[1].set_xscale("log"); axes[1].set_yscale("log")
-    axes[1].set_xlim(2e-3, 1); axes[1].set_ylim(1e-4, 2)
+    axes[1].autoscale(enable=True, axis='both')
     axes[1].set_xlabel("spread of the members")
-    axes[1].set_ylabel("|error| of the mean against the exact value")
+    axes[1].set_ylabel("absolute error against grid DP")
     axes[1].set_title("(b) is the spread as large as the error?", fontsize=9)
     axes[1].legend(frameon=False, fontsize=6.5, loc="lower right")
     fig.tight_layout()

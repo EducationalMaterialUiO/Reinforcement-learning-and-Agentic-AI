@@ -14,9 +14,9 @@ a vial to the target, within 2%.  Three designs:
 
 The designs are run on benches where each of the four surprises (stock off
 its label, blocked line, sensor offset, flaky link) occurs with the same
-probability, from 0 (the anticipated path) to 0.5.  The model slips in 5%
-of its decisions: once per sample in the one-call design, never in the
-workflow, about ten times per sample in the agent.
+probability, from 0 (the anticipated path) to 0.5.  The slip probability is 5% per eligible decision. The one-call design
+allows one retry for invalid proposals. The workflow makes no model
+decisions. The agent makes about ten decisions per sample.
 
 What is counted: samples which are right and reported as right; false
 completions (reported as right, and wrong); samples handed to a person;
@@ -106,6 +106,8 @@ DESIGNS = {"one call": one_call, "workflow": lambda lab, rng: workflow(lab), "ag
 def evaluate(design, surprise, episodes=3000, seed=0, person=PERSON_COST):
     """[success, false completion, handed to a person, tool calls,
     decisions, cost] of a design at one rate of surprises."""
+    if episodes <= 0:
+        raise ValueError("need at least one episode")
     rng = np.random.default_rng(seed)
     total = np.zeros(5)
     for episode in range(episodes):
@@ -123,6 +125,8 @@ def sweep(rates=(0.0, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5), episodes=3000):
 
 def standard_error(p, n):
     """Of a success rate p measured on n tasks."""
+    if n <= 0 or not 0 <= p <= 1:
+        raise ValueError("need a probability and a positive task count")
     return np.sqrt(p * (1 - p) / n)
 
 

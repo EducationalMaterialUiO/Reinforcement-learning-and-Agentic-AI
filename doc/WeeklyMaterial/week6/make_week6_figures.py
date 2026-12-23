@@ -6,6 +6,8 @@ for the slides and prints the numbers quoted there.  The same functions are
 used, verbatim, in week6.ipynb, there with one seed instead of three.
 """
 from concurrent.futures import ProcessPoolExecutor
+from functools import partial
+import pickle
 
 import numpy as np
 import matplotlib
@@ -28,22 +30,26 @@ plt.rcParams.update({"font.size": 9, "axes.spines.top": False,
                      "savefig.bbox": "tight"})
 
 
+def _packed(function, job):
+    # Return ordinary bytes so PyTorch does not need a shared-memory daemon
+    # to transfer state_dict tensors from the worker to the parent.
+    return pickle.dumps(function(job), protocol=pickle.HIGHEST_PROTOCOL)
+
+
 def run_many(function, jobs, workers):
-    """function(job) for all jobs, in `workers` processes (1: in this one)."""
     if workers == 1:
         return [function(job) for job in jobs]
     with ProcessPoolExecutor(workers) as pool:
-        return list(pool.map(function, jobs))
+        return [pickle.loads(data) for data in pool.map(partial(_packed, function), jobs)]
 
 
-# ------------------------------------------------- 1. linear approximation
 def experiment_limits(episodes=(100, 1000, 4000)):
-    """The three limits for every feature map and several sizes of the data."""
+    """Three batch solutions for every feature map and several sizes of the data."""
     return {name: [limits(name, n) for n in episodes] for name in FEATURES}
 
 
 def print_limits(table, episodes=(100, 1000, 4000)):
-    print("RMS error on the test states of the three limits (no step size):")
+    print("RMS error on the test states of the three batch solutions:")
     print(f"  {'features':10s} {'d':>4s} {'episodes':>9s} {'best fit':>9s}"
           f" {'Monte Carlo':>12s} {'TD fixed point':>15s}")
     for name, rows in table.items():
@@ -73,7 +79,7 @@ def figure_features(save=None):
 
 
 def figure_linear(table, save=None, episodes=(100, 1000, 4000)):
-    """(a) the limits for the three feature maps; (b) learning with a step
+    """(a) three batch solutions for each feature map; (b) learning with a step
     size for the radial basis functions."""
     fig, axes = plt.subplots(1, 2, figsize=(10.0, 3.2))
     for name, color in (("table", YELLOW), ("rbf", GREEN), ("quadratic", BLUE)):
@@ -86,7 +92,7 @@ def figure_linear(table, save=None, episodes=(100, 1000, 4000)):
     axes[0].set_xlim(80, 30000)
     axes[0].set_xlabel("episodes in the data set")
     axes[0].set_ylabel("RMS error on the test states")
-    axes[0].set_title("(a) limits: Monte Carlo (solid), TD fixed point (dashed), best fit (dotted)",
+    axes[0].set_title("(a) Monte Carlo (solid), TD fixed point (dashed), best fit (dotted)",
                       fontsize=8)
     axes[0].legend(frameon=False, fontsize=7.5, loc="center right")
     episodes_axis = 50 * np.arange(41)
@@ -102,11 +108,11 @@ def figure_linear(table, save=None, episodes=(100, 1000, 4000)):
     e2000 = limits("rbf", 2000)
     for key, color in (("mc", RED), ("td", BLUE)):
         axes[1].axhline(e2000[key], color=color, lw=0.7, ls=":")
-    print(f"  rbf, limits for the same 2000 episodes: Monte Carlo {e2000['mc']:.3f},"
+    print(f"  rbf, batch references for the same 2000 episodes: Monte Carlo {e2000['mc']:.3f},"
           f" TD fixed point {e2000['td']:.3f}, best fit {e2000['best']:.3f}")
     axes[1].set_yscale("log")
     axes[1].set_xlabel("episodes")
-    axes[1].set_title("(b) one update per transition (dotted: the limits)", fontsize=9)
+    axes[1].set_title("(b) normalized steps and batch references (dotted)", fontsize=9)
     axes[1].legend(frameon=False, fontsize=7)
     fig.tight_layout()
     if save:
@@ -121,8 +127,8 @@ def figure_divergence(save=None):
         axes[0].plot(two_state(gamma), color=color, lw=1.3, label=f"$\\gamma$ = {gamma}")
     axes[0].plot(two_state(0.9, on_policy=True), color=BLUE, lw=1.3, ls="--",
                  label="$\\gamma$ = 0.9, both states updated")
-    axes[0].set_yscale("log"); axes[0].set_ylim(1e-3, 1e2)
-    axes[0].set_xlabel("updates"); axes[0].set_ylabel("weight $w$")
+    axes[0].set_yscale("log"); axes[0].set_ylim(1e-10, 1e2)
+    axes[0].set_xlabel("iterations (one or two updates)"); axes[0].set_ylabel("weight $w$")
     axes[0].set_title("(a) two states, one weight", fontsize=9)
     axes[0].legend(frameon=False, fontsize=7.5)
     h = baird()
@@ -179,8 +185,8 @@ def figure_continuous(runs, refs, save=None, start=(1.2, 0.6)):
     axes[0].plot(t[1:], -np.mean(curves, axis=0)[1:], color=BLUE, lw=1.6,
                  label="PPO, Gaussian policy (mean force)")
     finest = max(k for k in refs if isinstance(k, int))
-    for key, label, ls in ((3, "optimum with three forces", "--"),
-                           (finest, f"optimum with {finest} forces", "-"),
+    for key, label, ls in ((3, "grid DP with three forces", "--"),
+                           (finest, f"grid DP with {finest} forces", "-"),
                            ("LQR, any force", "LQR without a bound on the force", ":")):
         axes[0].axhline(-refs[key][1], color=GREY, ls=ls, lw=0.9, label=label)
     axes[0].set_xscale("log"); axes[0].set_ylim(0.40, 0.75)
@@ -203,7 +209,7 @@ def figure_continuous(runs, refs, save=None, start=(1.2, 0.6)):
         x3, v3, _ = step(x3, v3, f3[-1])
         fl.append(float(np.clip(-(gains[t, 0] * xl + gains[t, 1] * vl), -2, 2)))
         xl, vl, _ = step(xl, vl, fl[-1])
-    axes[1].step(time, f3, where="post", color=GREY, lw=0.9, label="optimum with three forces")
+    axes[1].step(time, f3, where="post", color=GREY, lw=0.9, label="grid DP with three forces")
     axes[1].step(time, fl, where="post", color=RED, lw=1.2, label="LQR, clipped")
     axes[1].step(time, trace["f"][:, 0], where="post", color=BLUE, lw=1.2,
                  label="PPO, mean force")
@@ -227,7 +233,8 @@ def qubit_job(job):
     down = np.tile([0.0, 0.0, -1.0], (4096, 1))
     return dict(mode=mode, seed=seed, updates=updates, weights=model.state_dict(),
                 training=np.array([row["fidelity"] for row in history]),
-                fidelity=e["fidelity"], pulses=e["pulses"], all=e["all"],
+                fidelity=e["fidelity"], pulses=e["pulses"], mean_return=e["mean_return"],
+                all=e["all"],
                 targets=e["targets"],
                 inversion=evaluate_pulses(pulse_network_policy(model), targets=down)["fidelity"])
 
@@ -240,16 +247,18 @@ def experiment_qubit(seeds=(0, 1, 2), updates=300, long_run=1000, workers=2):
 
 
 def print_qubit(runs):
-    print("Mean fidelity over 4096 random targets, and pulses used:")
+    print("4096 random targets, mean fidelity, active pulses and mean return")
     for name, policy in (("no pulse", no_pulse_policy), ("random pulses", random_pulse_policy),
                          ("one step ahead", myopic_policy)):
         e = evaluate_pulses(policy)
-        print(f"  {name:28s} {e['fidelity']:.4f} ({e['stderr']:.4f})   {e['pulses']:.1f}")
+        print(f"  {name:28s} {e['fidelity']:.4f} ({e['stderr']:.4f})   {e['pulses']:.1f}"
+              f"   return {e['mean_return']:.4f}")
     for mode, updates in sorted({(r["mode"], r["updates"]) for r in runs}):
         group = [r for r in runs if (r["mode"], r["updates"]) == (mode, updates)]
         f = np.array([r["fidelity"] for r in group])
         print(f"  PPO, {mode:8s} {updates:4d} batches  {f.mean():.4f}  ("
               + ", ".join(f"{x:.4f}" for x in f) + f")   {np.mean([r['pulses'] for r in group]):.1f}"
+              f"   return {np.mean([r['mean_return'] for r in group]):.4f}"
               f"   target |1>: {np.mean([r['inversion'] for r in group]):.4f}")
     down = np.tile([0.0, 0.0, -1.0], (4096, 1))
     print(f"  one step ahead, target |1>: {evaluate_pulses(myopic_policy, targets=down)['fidelity']:.4f}")
@@ -308,7 +317,7 @@ if __name__ == "__main__":
     refs = continuous_references()
     print("A continuous force: returns on the test starts and the validation starts")
     for key, (a, b) in refs.items():
-        name = key if isinstance(key, str) else f"optimum with {key:2d} forces"
+        name = key if isinstance(key, str) else f"grid DP with {key:2d} forces"
         print(f"  {name:24s} {a:.3f}  {b:.3f}")
     runs = experiment_continuous()
     for name in ("greedy", "sampled"):

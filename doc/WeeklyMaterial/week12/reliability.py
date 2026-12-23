@@ -1,7 +1,7 @@
 """Long trajectories, verifiers and committees: three small calculations (week 12).
 
 1. A task needs T steps and each succeeds with probability p.  Without
-   checks the task succeeds with probability p^T.
+   checks and with independent steps the task succeeds with probability p^T.
 
 2. A verifier inspects every step.  It detects a failed step with
    probability d (and never rejects a good one).  A detected failure is
@@ -23,15 +23,21 @@ import numpy as np
 
 def step_success(p, detect=0.0, retries=0):
     """Probability that one step ends well, with a verifier and retries."""
-    return p * sum(((1 - p) * detect)**j for j in range(retries + 1))
+    return p * expected_attempts(p, detect, retries)
 
 
 def task_success(p, steps, detect=0.0, retries=0):
+    if not isinstance(steps, (int, np.integer)) or steps < 0:
+        raise ValueError("steps must be a nonnegative integer")
     return step_success(p, detect, retries)**steps
 
 
 def expected_attempts(p, detect=0.0, retries=0):
     """Mean number of attempts per step (the cost of the retries)."""
+    if not 0 <= p <= 1 or not 0 <= detect <= 1:
+        raise ValueError("invalid step or detection probability")
+    if not isinstance(retries, (int, np.integer)) or retries < 0:
+        raise ValueError("retries must be a nonnegative integer")
     return sum(((1 - p) * detect)**j for j in range(retries + 1))
 
 
@@ -53,13 +59,25 @@ def simulate_task(p, steps, detect, retries, runs=200_000, seed=0):
 
 def majority(n, q, rho=0.0):
     """Probability that the majority of n agents (n odd) is right."""
+    if not isinstance(n, (int, np.integer)) or n < 1 or n % 2 == 0:
+        raise ValueError("an odd positive committee size is required")
+    if not 0 <= q <= 1 or not 0 <= rho <= 1:
+        raise ValueError("invalid competence or common-draw probability")
     independent = sum(comb(n, k) * q**k * (1 - q)**(n - k) for k in range(n // 2 + 1, n + 1))
     return rho * q + (1 - rho) * independent
 
 
 def steps_for(p, target=0.5, detect=0.0, retries=0):
     """The longest task which still succeeds with probability `target`."""
-    return int(np.floor(np.log(target) / np.log(step_success(p, detect, retries))))
+    if not 0 < target <= 1:
+        raise ValueError("target must be in (0,1]")
+    single = step_success(p, detect, retries)
+    if single == 0:
+        return 0
+    if single >= 1:
+        return np.inf
+    count = int(np.floor(np.log(target) / np.log(single)))
+    return count + int(single**(count + 1) >= target) - int(single**count < target)
 
 
 if __name__ == "__main__":

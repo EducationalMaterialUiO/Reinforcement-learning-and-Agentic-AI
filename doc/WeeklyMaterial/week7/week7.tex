@@ -1,0 +1,792 @@
+%% FYS4425/9425, spring 2027.  Week 7, Wednesday March 3, 2027.
+%% Bayesian statistics and reinforcement learning I: priors and posteriors,
+%% the multi-armed bandit, optimism and Thompson sampling, a pulse
+%% calibration as a bandit with a physical prior, and posterior sampling for
+%% an MDP with unknown transition probabilities.
+%% The slides of Lecture 6 (Bayesian 1) are missing: the file with that
+%% name is a copy of Lecture 7.  This lecture is reconstructed from
+%%   Notebooks/week6.ipynb  (Bayesian reinforcement learning I, first version
+%%                           of the course)
+%%   LectureSlides/Lecture 7 - Bayesian 2.pdf  (its recapitulation of part I)
+%%   WeeklySlides/week2, week4 and week6 (the frozen lake, the qubit)
+%% all in doc/BookML/FYS4425 of the MachineLearning repository.
+%% The figures week7_*.pdf are written by make_week7_figures.py; the same
+%% code is in week7.ipynb.  Every number quoted here is printed by
+%% bandits.py, calibration.py, psrl.py or make_week7_figures.py.
+%% Build:  pdflatex week7.tex  (twice)
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{red_plain}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\graphicspath{{./}}
+
+%% ---- code listings
+\definecolor{codebg}{rgb}{0.97,0.97,0.97}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!70!black}\bfseries,commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},showstringspaces=false,frame=single,
+  framerule=0pt,xleftmargin=4pt,xrightmargin=4pt,breaklines=true,columns=fullflexible}
+
+%% ---- the "pause and think" question frames
+\newcounter{insight}
+\newenvironment{insight}[1][]{%
+  \stepcounter{insight}%
+  \begin{frame}{Pause and think \arabic{insight}: #1}%
+  \setbeamercolor{block title}{bg=structure.fg,fg=white}%
+  \setbeamercolor{block body}{bg=structure.fg!8}%
+  \small
+}{\end{frame}}
+\newcommand{\question}[1]{\begin{block}{Question}#1\end{block}}
+\newcommand{\answer}[1]{\pause\begin{block}{Answer}#1\end{block}}
+\newcommand{\takeaway}[1]{\begin{block}{}#1\end{block}}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\cS}{\mathcal{S}}
+\newcommand{\cA}{\mathcal{A}}
+\newcommand{\vhat}{\hat v}
+\newcommand{\qhat}{\hat q}
+\definecolor{boxblue}{RGB}{225,236,246}
+\definecolor{dblue}{RGB}{0,68,136}
+
+\setbeamertemplate{footline}[frame number]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamercovered{invisible}
+
+\title{Week 7: Bayesian Statistics and Reinforcement Learning I}
+\subtitle{Priors and posteriors, bandits, optimism and Thompson sampling,
+  and uncertainty in the transitions\\[3pt]
+  \small FYS4425/9425 Reinforcement Learning and AI Agents for the Physical Sciences}
+\author{Morten Hjorth-Jensen}
+\institute{Department of Physics and Center for Computing in Science Education,\\
+  University of Oslo, Norway}
+\date{Wednesday March 3, 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Plan for week 7}
+\small
+\textbf{Lecture, Wednesday March 3 (2$\times$45 min):}
+\begin{itemize}
+  \item \textbf{Bayesian inference:} a prior, data, a posterior; what the
+        posterior says and what it does not say
+  \item \textbf{The multi-armed bandit:} exploration in its simplest form,
+        and regret as the cost of learning
+  \item \textbf{Optimism and Thompson sampling:} two ways to let uncertainty
+        choose the action
+  \item \textbf{Calibrating a $\pi$ pulse:} a bandit from the laboratory,
+        and a physical model shared by all actions
+  \item \textbf{Uncertainty in the transitions:} a posterior over models of
+        an MDP, and posterior sampling
+\end{itemize}
+\medskip
+\textbf{Computer lab, Friday March 5:} the notebook of the week
+(\texttt{week7.ipynb}) and its exercises, and work on project 1.
+
+\medskip
+\textbf{Material of the week:} these slides, \texttt{week7.ipynb}, and the
+programs \texttt{bandits.py}, \texttt{calibration.py} and \texttt{psrl.py}
+(with \texttt{frozenlake.py}). The notebook and figures use NumPy,
+SciPy and Matplotlib.
+\end{frame}
+
+\begin{frame}{Where we are: how have our agents explored?}
+\small
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Week & Method & Exploration\\
+\midrule
+4 & Q-table & $\varepsilon$-greedy: a random action with probability
+  $\varepsilon$\\
+5 & DQN & $\varepsilon$-greedy, $\varepsilon$ from $0.5$ to $0.02$ on a
+  schedule\\
+3 & PPO, three forces & sampling from the policy, entropy bonus\\
+6 & PPO, continuous force & a Gaussian with a learned width $\sigma$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item During a uniform random draw a familiar action and an untried
+        action have equal chances. A learned policy can adapt its probabilities,
+        but its width need not quantify uncertainty about the environment.
+  \item On the test starts in week 5, DQN predicted $-0.390$ and achieved
+        $-0.498$. The grid policy achieved $-0.478$. Even the unrestricted
+        regulator gives only $-0.396$.
+\end{itemize}
+\takeaway{How can we represent uncertainty about the environment and
+use it to decide what to try next?}
+\end{frame}
+
+%% =====================================================================
+\section{Bayesian inference}
+
+\begin{frame}{Two kinds of uncertainty, and Bayes' theorem}
+\small
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\textbf{Aleatoric uncertainty}\\
+Even at a known success probability, the next shot can be random.
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{Epistemic uncertainty}\\
+The success probability itself can be unknown. Informative data can
+reduce this uncertainty.
+\end{column}
+\end{columns}
+\medskip
+Bayesian inference describes the second kind with probabilities. An unknown
+quantity $\theta$ gets a \textbf{prior} $p(\theta)$, the model says how
+probable the data $D$ are for each $\theta$ (the \textbf{likelihood}), and
+\[
+  \underbrace{p(\theta\mid D)}_{\text{posterior}}=
+  \frac{p(D\mid\theta)\,p(\theta)}{p(D)}\;\propto\;
+  \underbrace{p(D\mid\theta)}_{\text{likelihood}}\;
+  \underbrace{p(\theta)}_{\text{prior}}.
+\]
+In reinforcement learning $\theta$ can be
+\begin{itemize}
+  \item the mean reward of an action (today: bandits);
+  \item a parameter of the environment (today: a Rabi frequency);
+  \item the transition probabilities $p(s'\mid s,a)$ (today: the frozen
+        lake);
+  \item a value $q(s,a)$, or the weights of a network (next week).
+\end{itemize}
+\takeaway{The posterior describes the agent's knowledge under the
+assumed model.}
+\end{frame}
+
+\begin{frame}{One unknown probability: the Beta--Bernoulli model}
+\small
+Let rewards be conditionally independent Bernoulli trials given $\theta$.
+For an ordered sequence $D$ with $s$ successes and $f$ failures,
+\[
+  p(\theta)=\mathrm{Beta}(\theta;a_0,b_0)\propto\theta^{a_0-1}
+  (1-\theta)^{b_0-1},\qquad
+  p(D\mid\theta)=\theta^{s}(1-\theta)^{f}
+\]
+and multiplying the prior density and likelihood gives
+\[
+  p(\theta\mid D)\propto\theta^{a_0+s-1}(1-\theta)^{b_0+f-1}
+  \quad\Longrightarrow\quad
+  \theta\mid D\sim\mathrm{Beta}(a_0+s,\;b_0+f).
+\]
+Learning is counting. With $a=a_0+s$, $b=b_0+f$ and $n=s+f$:
+\[
+  \E[\theta\mid D]=\frac{a}{a+b}=\frac{a_0+s}{a_0+b_0+n},\qquad
+  \mathrm{Var}[\theta\mid D]=\frac{ab}{(a+b)^2(a+b+1)}.
+\]
+\begin{itemize}
+  \item The prior mean has weight $(a_0+b_0)/(a_0+b_0+n)$.
+        The prior's effective sample size is $a_0+b_0$.
+  \item The posterior mean is also the probability that the next reward is
+        one.
+  \item For a limiting success fraction in $(0,1)$ the standard deviation
+        scales as $1/\sqrt n$. With a uniform prior and $70\%$ successes it is
+        $0.131$, $0.045$ and $0.015$ after 10, 100 and 1000 observations.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{How much can a prior matter after ten observations?}
+\centering
+\includegraphics[width=0.98\textwidth]{week7_posterior.pdf}
+
+\raggedright\small
+(b) The same ten observations under three priors:
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+prior & posterior mean & standard deviation & 95\% credible interval\\
+\midrule
+uniform, $\mathrm{Beta}(1,1)$ & $0.667$ & $0.131$ & $[0.390,\,0.891]$\\
+optimistic, $\mathrm{Beta}(8,2)$ & $0.750$ & $0.094$ & $[0.544,\,0.909]$\\
+skeptical, $\mathrm{Beta}(2,8)$ & $0.450$ & $0.109$ & $[0.244,\,0.665]$\\
+\bottomrule
+\end{tabular}
+\end{center}
+A prior with an effective sample size of 10 weighs as much as these data.
+Report the prior, and check whether the decision depends on it.
+\end{frame}
+
+\begin{insight}[what does the credible interval say?]
+\question{With the uniform prior the 95\% credible interval after ten
+observations is $[0.390,\,0.891]$. Does this mean that 95\% of the future
+rewards lie in this interval? And what is the interval if we know $\theta$
+exactly?}
+\answer{No. A reward is 0 or 1 and never lies in the interval. The interval
+is a statement about the unknown \emph{parameter}: given the model, the
+prior and the data, $\theta$ lies in it with probability $0.95$.
+
+The prediction for the next reward is one number, the posterior mean:
+$P(R=1\mid D)=0.667$.
+
+Knowing $\theta$ removes all uncertainty about the parameter. Unless
+$\theta=0$ or $1$, the next reward still has positive variance.}
+\takeaway{How can we measure the two contributions to uncertainty in
+the next reward?}
+\end{insight}
+
+\begin{frame}{The same prediction can hide different uncertainties}
+\small
+Write $m=\E[\theta\mid D]$. For the next Bernoulli reward $R$,
+the law of total variance gives
+\[
+ \mathrm{Var}(R\mid D)=
+ \underbrace{\E[\theta(1-\theta)\mid D]}_{\text{expected shot noise}}
+ +\underbrace{\mathrm{Var}(\theta\mid D)}_{\text{uncertainty about the probability}}
+ =m(1-m).
+\]
+Compare two posteriors with $m=2/3$.
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+Posterior & Expected shot noise & Parameter variance & Predictive variance\\
+\midrule
+$\mathrm{Beta}(8,4)$ & $0.20513$ & $0.01709$ & $0.22222$\\
+$\mathrm{Beta}(80,40)$ & $0.22039$ & $0.00184$ & $0.22222$\\
+\bottomrule
+\end{tabular}
+\end{center}
+The second posterior concentrates near $2/3$. There is now less
+probability mass near $0$ or $1$, where the shot noise would be small.
+\takeaway{Two arms can give identical predictions for a single pull.
+Exploring the first may teach us more about its mean.}
+\end{frame}
+
+%% =====================================================================
+\section{The multi-armed bandit}
+
+\begin{frame}{The multi-armed bandit and the cost of exploration}
+\small
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+In each round we pull one of $K$ arms. Arm $a$ gives an
+independent reward with unknown mean $\mu_a$. Should we
+\begin{itemize}
+  \item \textbf{exploit} the arm with the best estimate or
+  \item \textbf{explore} an alternative that may be better?
+\end{itemize}
+The \textbf{pseudo-regret} is the sum of the mean reward gaps,
+\[
+  \mathrm{Regret}_T=\sum_{t=1}^{T}(\mu^*-\mu_{A_t})
+    =\sum_a N_a(T)(\mu^*-\mu_a),
+\]
+where $\mu^*=\max_a\mu_a$ and $N_a(T)$ counts pulls.
+The realized shortfall $T\mu^*-\sum_t R_t$ has the same expectation
+but can be negative.
+\end{column}
+\begin{column}{0.42\textwidth}
+\textbf{Our bandit:} five Bernoulli arms,
+\[ \mu=(0.15,\;0.30,\;0.45,\;0.55,\;0.60). \]
+\begin{itemize}
+  \item The best two arms differ by $0.05$.
+  \item With 200 pulls per arm, the standard deviation of the
+        difference between sample means is about $0.049$.
+\end{itemize}
+\smallskip
+Which pulse shape or instrument setting should we try when
+each trial costs laboratory time?
+\end{column}
+\end{columns}
+\takeaway{Pulling inferior arms at a fixed positive rate gives linear
+expected pseudo-regret. We want the cost per round to vanish.}
+\end{frame}
+
+\begin{frame}{Three ideas: noise, optimism, sampling}
+\small
+\begin{description}
+  \item[Greedy and $\varepsilon$-greedy.] Choose the largest posterior
+    mean. Greedy can get stuck. The $\varepsilon$-greedy rule replaces that
+    choice by a uniform draw with probability $\varepsilon$.
+  \item[Optimism.] UCB1 tries each arm once, then adds a bonus to the
+    empirical mean using counts and data through round $t-1$,
+    \[ A_t=\arg\max_a\Bigl[\hat\mu_a+\sqrt{\frac{2\ln t}{N_a}}\,\Bigr]. \]
+    Bayes-UCB starts with a uniform draw. For $t>1$, it chooses the
+    largest posterior quantile $Q_{1-1/t}[p(\mu_a\mid D_{t-1})]$.
+  \item[Thompson sampling (1933).] Draw one sample from every posterior
+    and pull the arm whose sample is largest,
+    \[ \tilde\mu_a\sim p(\mu_a\mid D_{t-1}),\qquad A_t=\arg\max_a\tilde\mu_a. \]
+    An arm is pulled with the probability that it is the best one, given
+    what is known.
+\end{description}
+With independent uniform priors and Bernoulli rewards, every arm
+retains some chance of being optimal after finitely many observations.
+An inferior arm can still be sampled occasionally.
+\end{frame}
+
+\begin{frame}[fragile]{The five rules in code}
+\small
+From \texttt{bandits.py}. All arrays have one row per independent run, so
+that 1000 bandits are played at once.
+\begin{lstlisting}
+a, b = prior[0] + successes, prior[1] + counts - successes
+if method == "thompson":
+    score = rng.beta(a, b)
+elif method == "bayes-ucb":
+    score = beta.ppf(1 - 1 / t, a, b) if t > 1 else rng.random((runs, arms))
+elif method == "ucb1":
+    with np.errstate(divide="ignore", invalid="ignore"):
+        score = successes / counts + np.sqrt(2 * np.log(t) / counts)
+    score[counts == 0] = np.inf                      # every arm once
+else:                                                # greedy, eps-greedy
+    score = a / (a + b)
+arm = (score + 1e-9 * rng.random((runs, arms))).argmax(axis=1)   # finite ties
+if method == "eps-greedy":
+    explore = rng.random(runs) < epsilon
+    arm[explore] = rng.integers(0, arms, explore.sum())
+\end{lstlisting}
+\begin{itemize}
+  \item Finite scores get a tiny random perturbation. Untried UCB1 arms
+        tie at infinity, so \texttt{argmax} visits them in index order.
+  \item Two counts per arm determine each Beta posterior.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The five rules on the five arms}
+\centering
+\includegraphics[width=0.98\textwidth]{week7_bandit.pdf}
+
+\raggedright\small
+1000 independent runs of 5000 rounds. (a) Mean pseudo-regret against
+the logarithm of the round number. The dotted line has the asymptotic
+reference slope and passes through the Thompson endpoint. (b) Each rule
+is sorted separately. The linear part of the scale shows zero losses.
+\end{frame}
+
+\begin{frame}{What the experiment shows}
+\small
+\begin{center}
+\begin{tabular}{lccccc}
+\toprule
+ & \multicolumn{3}{c}{mean regret after} & pulls on the & largest regret\\
+rule & 100 & 1000 & 5000 rounds & best arm & of one run\\
+\midrule
+greedy & $5.7$ & $39.8$ & $188.1$ & $52.0\%$ & $1498.5$\\
+$\varepsilon$-greedy, $\varepsilon=0.1$ & $6.9$ & $39.6$ & $141.4$ &
+  $75.5\%$ & $537.6$\\
+UCB1 & $12.7$ & $70.3$ & $175.7$ & $66.2\%$ & $242.2$\\
+Bayes-UCB & $7.9$ & $29.1$ & $55.6$ & $86.5\%$ & $287.8$\\
+Thompson sampling & $9.1$ & $30.8$ & $51.5$ & $87.7\%$ & $289.5$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item \textbf{Greedy} had zero pseudo-regret in 38 runs, but pulled an
+        inferior arm most often in 478. In the worst run it selected
+        the $0.30$ arm 4990 times.
+  \item \textbf{$\varepsilon$-greedy} incurs $0.1\times0.19=0.019$ per
+        round in expectation from random pulls alone, or 95 in 5000 rounds.
+  \item \textbf{UCB1} uses a bonus for any reward in $[0,1]$. It pulled the
+        runner-up about 1153 times on average.
+  \item \textbf{Bayes-UCB and Thompson sampling} use the Bernoulli
+        likelihood. They pulled the runner-up about 543 and 493 times.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{How much exploration is necessary?}
+\small
+\textbf{Lai and Robbins (1985).} Assume expected pseudo-regret is
+$o(T^\alpha)$ for every $\alpha>0$ on every Bernoulli instance with
+interior means. For a suboptimal arm $a$,
+\[
+ \liminf_{T\to\infty}\frac{\E[N_a(T)]}{\ln T}\ge
+ \frac{1}{\mathrm{KL}(\mu_a,\mu^*)},\qquad
+ \mathrm{KL}(p,q)=p\ln\frac pq+(1-p)\ln\frac{1-p}{1-q}.
+\]
+Hence $\liminf_{T\to\infty}\E[\mathrm{Regret}_T]/\ln T\ge
+c=\sum_{a:\mu_a<\mu^*}(\mu^*-\mu_a)/\mathrm{KL}(\mu_a,\mu^*)=15.67$
+for our arms.
+
+\centering
+\includegraphics[width=0.84\textwidth]{week7_thompson.pdf}
+
+\raggedright
+(a) Unit-height posterior curves in one Thompson run. The first arm
+was pulled 24 times. (b) Average counts compared with $\ln T/\mathrm{KL}$
+for each inferior arm.
+\end{frame}
+
+\begin{insight}[below the lower bound?]
+\question{After 5000 rounds $c\,\ln T=15.67\times8.52=133.5$. Thompson
+sampling has a mean regret of $51.5$, well below. In panel (b) the arm with
+$\mu=0.55$ has been pulled 493 times on average, while
+$\ln T/\mathrm{KL}=1655$. Is the theorem wrong?}
+\answer{The theorem bounds the limiting ratio from below. It imposes
+no minimum at this particular horizon.
+
+For the arm with $\mu=0.55$, $\mathrm{KL}(0.55,0.60)\simeq0.0051$.
+The small gap makes these two arms hard to distinguish, but pulling
+the runner-up costs just $0.05$ in expected reward.
+
+Between $T=1000$ and $5000$, the mean pseudo-regret grows by $12.9$
+per unit of $\ln T$ for Thompson sampling and $65.5$ for UCB1.
+Neither finite difference determines the limiting ratio.}
+\takeaway{Asymptotic statements say how a method scales. What an experiment
+with a finite budget costs has to be measured.}
+\end{insight}
+
+%% =====================================================================
+\section{A bandit from the laboratory}
+
+\begin{frame}{Calibrating a $\pi$ pulse}
+\small
+\begin{columns}[T]
+\begin{column}{0.55\textwidth}
+Prepare $|0\rangle$ for every shot and drive the qubit near resonance
+for time $\tau$. The chance of measuring $|1\rangle$ is
+\[
+  p(\tau;\Omega)=\E_\Delta\Bigl[\frac{\Omega^2}{W^2}\sin^2\frac{W\tau}{2}
+  \Bigr],\quad W^2=\Omega^2+\Delta^2,
+\]
+where $\Delta\sim\mathrm{Uniform}[-0.6,0.6]$ independently per shot.
+We approximate the average by 201 equally weighted points including
+the endpoints.
+
+\medskip
+Each device has a fixed $\Omega$ drawn uniformly from $[1.6,2.4]$.
+We choose $\tau=0.8,0.9,\dots,2.4$.
+\end{column}
+\begin{column}{0.43\textwidth}
+\textbf{As a bandit:}
+\begin{description}
+  \item[arms] the 17 pulse lengths
+  \item[reward] the measured bit
+  \item[pseudo-regret] cumulative excess failure probability relative to
+    the best available pulse for this device
+\end{description}
+The best pulse length gives $p$ between $0.955$ and $0.980$. The one which
+is best for $\Omega=2.0$ gives $0.847$ on a device with $\Omega=1.6$.
+\end{column}
+\end{columns}
+\medskip
+Four strategies:
+\begin{itemize}
+  \item \textbf{Sweep.} Take 20 shots per pulse. Then use the current
+        leader in total successes, breaking ties randomly.
+  \item \textbf{Independent arms.} Apply Thompson sampling with a
+        separate Beta posterior for each pulse.
+  \item \textbf{Shared model.} Draw one $\Omega$ and use its best pulse.
+  \item \textbf{Greedy model.} Maximize the posterior mean of $p$.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{How one shot updates all 17 predictions}
+\small
+One $\Omega$ determines all 17 probabilities. We use a uniform prior on
+161 grid points. In \texttt{calibration.py} each row is one device and
+\texttt{post} contains its current posterior weights.
+\begin{lstlisting}
+# Start each device with uniform weights. For each shot:
+if method == "model":                        # sample one Omega
+    u = rng.random((runs, 1))
+    j = (np.cumsum(post, axis=1) < u).sum(axis=1).clip(0, len(OMEGA_GRID) - 1)
+    arm = P_MODEL[j].argmax(axis=1)
+else:                                        # "model-greedy"
+    arm = (post @ P_MODEL).argmax(axis=1)
+bit = rng.random(runs) < p_true[rows, arm]
+p = P_MODEL[:, arm].T                        # [run, grid point]
+log_post += np.where(bit[:, None], np.log(p), np.log1p(-p))
+post = np.exp(log_post - log_post.max(axis=1, keepdims=True))
+post /= post.sum(axis=1, keepdims=True)
+\end{lstlisting}
+\begin{itemize}
+  \item \texttt{P\_MODEL[j, k]} is $p(\tau_k;\Omega_j)$. Drawing a single
+        $\Omega_j$ preserves the dependence between predictions.
+  \item If the measured bit is $y$, the update is
+        $w'_j\propto w_j p_j^y(1-p_j)^{1-y}$ with $p_j=p(\tau;\Omega_j)$.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The cost of calibrating}
+\centering
+\includegraphics[width=0.98\textwidth]{week7_calibration.pdf}
+
+\raggedright\small
+1000 devices with frequencies drawn from the continuous interval,
+1000 shots each. (a) The dots are the available pulses. (b) Mean
+pseudo-regret. (c) Mean of the posterior standard deviations of $\Omega$
+after each shot. Before any observations the grid prior gives $0.2324$.
+\end{frame}
+
+\begin{frame}{What do we gain by sharing a physical model?}
+\small
+Mean pseudo-regret over 1000 devices and the largest final value.
+\begin{center}
+\begin{tabular}{lcccc}
+\toprule
+ & \multicolumn{3}{c}{regret after shots} & largest regret\\
+strategy & 100 & 340 & 1000 & of one device\\
+\midrule
+sweep, 20 shots on each pulse length & $22.1$ & $77.2$ & $90.7$ & $210.8$\\
+Thompson sampling, 17 independent arms & $11.1$ & $19.3$ & $30.8$ & $64.0$\\
+greedy, model with $\Omega$ & $2.3$ & $5.6$ & $12.4$ & $69.0$\\
+Thompson sampling, model with $\Omega$ & $2.5$ & $4.5$ & $7.2$ & $27.2$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item \textbf{The sweep} uses 340 shots before it adapts. Once a
+        single pulse leads in total successes, selecting it exclusively
+        preserves its lead, even if another pulse would be better.
+  \item \textbf{Thompson sampling with independent arms} cuts mean
+        pseudo-regret from $90.7$ to $30.8$ at 1000 shots.
+  \item \textbf{Sharing the model} brings it down to $7.2$. Now each
+        measurement can inform predictions at every pulse length.
+  \item \textbf{Greedy selection} uses the same model. It performs well
+        at first but incurs more pseudo-regret over 1000 shots.
+\end{itemize}
+\takeaway{The physics enters through the likelihood. How much would we
+gain if that model were inaccurate?}
+\end{frame}
+
+\begin{insight}[which pulse tells us the most?]
+\question{At 1000 shots the mean posterior standard deviation of $\Omega$
+is $0.050$ for Thompson sampling and $0.113$ for greedy selection.
+Is the pulse that maximizes $p$ also best for learning $\Omega$?}
+\answer{An interior maximum in duration has $\partial_\tau p=0$.
+Sensitivity to frequency depends on a different derivative,
+$\partial_\Omega p$ at fixed $\tau$. For $0<p<1$ the Fisher information
+per shot is $I_\Omega=(\partial_\Omega p)^2/[p(1-p)]$.
+
+At $\Omega=2$ the notebook uses centered differences to compare
+two available pulses.
+\begin{center}
+\begin{tabular}{lrrr}
+\toprule
+Duration & $p$ & $\partial_\Omega p$ & $I_\Omega$\\
+\midrule
+$\tau=1.5$ (best inversion) & $0.9686$ & $+0.0977$ & $0.313$\\
+$\tau=2.0$ & $0.7806$ & $-0.7370$ & $3.172$\\
+\bottomrule
+\end{tabular}
+\end{center}}
+\takeaway{The best available pulse for inversion carries positive
+information. The longer pulse gives about ten times as much locally.}
+\end{insight}
+
+%% =====================================================================
+\section{Uncertainty in the transitions}
+
+\begin{frame}{From bandits to MDPs: a posterior over models}
+\small
+Consider an MDP with unknown transitions. For each nonterminal pair
+$(s,a)$, assign a separate prior to the probabilities
+$\bm p=(p_1,\ldots,p_m)$ of its possible successors $s'_1,\dots,s'_m$.
+\[
+  \bm{p}\sim\mathrm{Dirichlet}(\alpha_1,\dots,\alpha_m),\qquad
+  \bm{p}\mid D\sim\mathrm{Dirichlet}\bigl(\alpha_1+N_1,\dots,\alpha_m+N_m\bigr),
+\]
+with $N_i=N(s,a,s'_i)$ the number of times the transition was seen.
+Again: learning is counting. The posterior mean is
+$\hat p_i=(\alpha_i+N_i)/\sum_j(\alpha_j+N_j)$.
+
+\medskip
+\textbf{The frozen lake.} The agent knows the map, the holes and the
+goal. The successor is the same cell or a neighbor. Each allowed
+destination has $\alpha_i=1$. Other destinations have probability zero.
+
+\medskip
+What should it do with the posterior?
+\begin{description}
+  \item[Posterior mean.] Plan with $\hat{\bm p}$ as if it were known.
+    This can lead to new observations, but learning has no explicit value
+    in this plan.
+  \item[Posterior sampling (PSRL).] Draw one complete model per episode,
+    solve it by dynamic programming and follow its time-dependent policy
+    for the whole episode.
+\end{description}
+\end{frame}
+
+\begin{frame}{One transition row in the frozen lake}
+\small
+From corner cell 0 we allow transitions to cells 0, 1 and 4.
+For a particular action we observe counts $(3,1,0)$.
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+Destination & 0 & 1 & 4\\
+\midrule
+Prior parameters & 1 & 1 & 1\\
+Observation counts & 3 & 1 & 0\\
+Posterior parameters & 4 & 2 & 1\\
+Predictive probabilities & $4/7$ & $2/7$ & $1/7$\\
+\bottomrule
+\end{tabular}
+\end{center}
+Why does cell 4 still have a positive probability? We allow it in the
+model, and four observations are insufficient to rule it out.
+\begin{itemize}
+  \item The notebook checks the full row, including the zero probabilities
+        of destinations outside this neighborhood.
+  \item The probability of reaching the goal in one step equals the
+        expected immediate reward. Terminal rows are zero because
+        the episode ends on entry.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Posterior sampling for an MDP}
+\small
+From \texttt{psrl.py}. A Dirichlet sample is a set of normalized gamma
+variables; \texttt{backward\_recursion} is the dynamic programming of week 2.
+\begin{lstlisting}
+def sample_model(counts, rng, prior=1.0):
+    if not np.isfinite(prior) or prior <= 0:
+        raise ValueError("prior must be a positive scalar")
+    shape = (counts + prior) * CANDIDATES[:, None, :]
+    return model_from(rng.gamma(np.where(shape > 0, shape, 1.0)) * (shape > 0))
+\end{lstlisting}
+\begin{lstlisting}
+for k in range(episodes):
+    P, R = sample_model(counts, rng) if method == "psrl" else mean_model(counts)
+    _, policy = backward_recursion(P, R, HORIZON)
+    success[k] = episode(policy, rng, counts)
+\end{lstlisting}
+\begin{itemize}
+  \item \textbf{One sample per episode.} A single hypothesis guides a
+        sequence of actions. We update counts after each transition and
+        replan at the start of the next episode.
+  \item \textbf{Computation.} Both model-based methods solve a planning
+        problem per episode. The horizon is 100 moves and the grid has
+        16 states.
+  \item With the true model the optimal success probability is $0.744$.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The frozen lake with an unknown model}
+\centering
+\includegraphics[width=0.98\textwidth]{week7_lake.pdf}
+
+\raggedright\small
+1000 episodes per seed. (a) Success rate over the last 50 episodes,
+averaged across 20 seeds. (b) Observed shortfall after $k$ episodes,
+$kV^*_0-\sum_{i=1}^k S_i$, where $S_i$ indicates success and
+$V^*_0\simeq0.744$ is the optimal start value. Transition randomness
+can make this shortfall negative.
+\end{frame}
+
+\begin{frame}{Learning on the lake over 1000 episodes}
+\small
+\begin{center}
+\begin{tabular}{lccccc}
+\toprule
+ & \multicolumn{3}{c}{success rate in episodes} & mean shortfall & min, max\\
+ & 1--100 & 101--300 & 301--1000 & 1000 episodes & of 20 seeds\\
+\midrule
+posterior sampling & $0.421$ & $0.691$ & $0.728$ & $54.5$ & $31$, $85$\\
+posterior mean & $0.484$ & $0.580$ & $0.607$ & $154.5$ & $6$, $532$\\
+Q-learning & $0.030$ & $0.049$ & $0.133$ & $638.5$ & $534$, $693$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item \textbf{Posterior sampling} averaged $0.728$ over episodes
+        301--1000. The corresponding seed averages ranged from
+        $0.686$ to $0.764$.
+  \item \textbf{Posterior mean planning} started better but can miss routes
+        that looked poor early on. For seed 0 it tried 26 of the 44
+        nonterminal state-action pairs. PSRL tried all 44.
+  \item \textbf{Q-learning} has no map and uses a stationary table with
+        $\alpha=\varepsilon=0.1$. It bootstraps at the time limit but
+        stops at holes or the goal. Its last 200 episodes averaged $0.225$.
+\end{itemize}
+\takeaway{These are training results. The methods differ in prior knowledge,
+planning, use of the clock and exploration. We have not evaluated their
+final greedy policies here.}
+\end{frame}
+
+\begin{frame}{Two pictures of the same problem}
+\small
+\begin{center}
+\begin{tabular}{p{0.22\textwidth}p{0.33\textwidth}p{0.35\textwidth}}
+\toprule
+ & Weeks 1--6 & Bayesian reinforcement learning\\
+\midrule
+what is learned & point estimates of $q$, $v$, $\pi$ &
+  a posterior over rewards, models, values\\
+exploration & random actions or policy sampling & sample plausible
+  rewards or transitions\\
+how it changes & schedule or learned policy & depends on posterior
+  uncertainty\\
+prior knowledge & architecture and features & prior and likelihood\\
+main challenges & stability and data requirements & inference and planning\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{What the Bayesian picture costs}
+\begin{itemize}
+  \item A prior has to be chosen and reported. A confident wrong prior
+        delays learning (exercise 3).
+  \item Conjugate models give exact count updates. A finite grid can
+        approximate a continuous posterior. Networks generally require
+        approximate inference.
+  \item Sampling a model can require solving a new planning problem.
+\end{itemize}
+\textbf{Potential benefit.} Extra computation may be worthwhile when
+each observation requires a costly experiment.
+\end{frame}
+
+%% =====================================================================
+\section{Summary}
+
+\begin{frame}{Summary of week 7}
+\small
+\begin{itemize}
+  \item \textbf{A posterior is a state of knowledge.} For a probability
+        with a Beta prior, and for transition probabilities with a Dirichlet
+        prior, learning is counting.
+  \item \textbf{Predictive uncertainty} combines expected outcome noise
+        and uncertainty about the mean. Informative observations can reduce
+        the second contribution.
+  \item \textbf{Exploration has a cost.} Thompson sampling incurred $51.5$
+        mean pseudo-regret in 5000 rounds versus $141.4$ for fixed
+        $\varepsilon$-greedy.
+  \item \textbf{The Lai--Robbins bound} concerns the asymptotic growth
+        of expected counts for rules that learn across all instances.
+  \item \textbf{Shared physics} reduced mean pseudo-regret at 1000 shots
+        from $30.8$ for independent-arm Thompson sampling to $7.2$.
+        Reward and information can favor different pulses.
+  \item \textbf{Posterior sampling for an MDP} uses one model per episode.
+        On the lake its mean success rate in episodes 301--1000 was
+        $0.728$ versus $0.607$ for posterior mean planning.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Computer lab Friday March 5, and next week}
+\small
+\textbf{In the lab} (\texttt{week7.ipynb}):
+\begin{enumerate}
+  \item Derive the Beta posterior. Vary its effective sample size at fixed mean.
+  \item For two nearly tied arms ($0.58$ and $0.60$), compare the regret
+        of the five rules.
+  \item How quickly can Thompson sampling recover from a
+        $\mathrm{Beta}(1,20)$ prior on the best arm?
+  \item How should the number of shots per pulse in a sweep vary with
+        the total budget?
+  \item Try a prior that allows any of the 16 lake cells as the next state.
+        What do we gain by knowing that transitions are local?
+  \item Derive the Thompson rule for Gaussian rewards with a Gaussian
+        prior on the mean.
+  \item Distinguish shot noise, parameter uncertainty and model error
+        in an experiment of your choice.
+\end{enumerate}
+\textbf{Reading:} Sutton and Barto, chapter 2; Russo et al., \emph{A
+Tutorial on Thompson Sampling}, Found.\ Trends Mach.\ Learn.\ \textbf{11}, 1
+(2018); Osband, Russo and Van Roy, \emph{(More) Efficient Reinforcement
+Learning via Posterior Sampling}, NeurIPS 2013.
+
+\medskip
+\textbf{Next week.} How does the value of a measurement depend on what
+we already know? We study belief states, planning and uncertainty in networks.
+\end{frame}
+
+\end{document}

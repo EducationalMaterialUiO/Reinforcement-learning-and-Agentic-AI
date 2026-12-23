@@ -18,7 +18,8 @@ The model is written out by hand as the two arrays
     R[s, a]      expected reward of that step,
 
 with the states numbered row by row and the actions 0 left, 1 down, 2 right,
-3 up.  The arrays agree with the model of FrozenLake-v1 in Gymnasium.
+3 up. Terminal rows are zero. This episodic convention gives the same
+pre-terminal dynamics as the slippery 4 x 4 map of FrozenLake-v1.
 
 Run:  python frozenlake.py
 """
@@ -90,7 +91,7 @@ class Lake:
         while not self.terminal[s]:
             a = rng.integers(4)
             s_next = min(int(np.searchsorted(self.cumulative[s, a],
-                                             rng.random())), 15)
+                                             rng.random(), side="right")), 15)
             states.append(s)
             rewards.append(float(s_next == 15))   # 1 on reaching the goal
             s = s_next

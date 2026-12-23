@@ -1,25 +1,24 @@
-"""Measured, extrapolated, assumed: a forecast with a known truth (week 16).
+"""Measured, extrapolated, assumed: a forecast with a known truth.
 
 Claims about future agents mix four kinds of statements: what was measured,
 what is extrapolated from it, what is assumed in the extrapolation, and what
 is a judgment of value.  This program separates the first three on data
 whose future we know, because we made it.
 
-A capability index grows along an S-curve (a logistic function with a
-ceiling of 1000 and its turning point in year 8) and is measured every
-quarter with 15% noise.  The forecaster sees the first five years and fits
+A synthetic index follows a logistic curve with ceiling 1000 and an
+inflection point at year 8. Quarterly observations have independent
+Gaussian noise with standard deviation 0.15 in log space. The first
+five years give 21 observations. Fit an exponential by regression on log c.
+For each admissible ceiling K fit a line to log(c / (K - c)) and rank
+the fitted logistic curves by RMS residual in log c.
 
-    an exponential    log c = a + r t                       (two parameters)
-    a logistic curve  c = K / (1 + exp(-r (t - t0)))        (three parameters)
+In the seeded example, year 10 forecasts are 8492 for the exponential and
+8420 for the best logistic grid fit. Allowing 10% more RMS residual admits
+a ceiling near 200 and a forecast of 196. This is a sensitivity analysis.
+The exponential doubling-time bootstrap interval and forecast percentiles
+over 200 simulated data sets measure different sources of variation.
 
-Both describe the five years equally well.  They differ about year 10 by a
-factor of ten or more, and the data cannot tell them apart: the ceiling K
-has a lower bound and no upper bound.  The doubling time of the
-exponential, on the other hand, comes with a narrow interval.
-
-The index is synthetic.  It is not a measurement of any system.
-
-Run:  python forecast.py     (prints the numbers quoted on the slides)
+Run:  python forecast.py     (prints the numbers for the chapter and slides)
 """
 import numpy as np
 
@@ -46,18 +45,26 @@ def fit_exponential(t, c):
 
 
 def fit_logistic(t, c, ceilings=CEILINGS):
-    """For every candidate ceiling K the best logistic curve (a straight
-    line for log(c / (K - c))).  Returns the best (K, r, t0), its RMS
-    residual in log c, and the residual of every ceiling (the profile)."""
+    """Fit a line to log(c / (K - c)) for each admissible ceiling K.
+    Rank these fits by RMS residual in log c. Return the winning
+    (K, r, t0), its score and all scores, with infinity for invalid K."""
+    t, c, ceilings = (np.asarray(values, dtype=float) for values in (t, c, ceilings))
+    if (c.ndim != 1 or t.shape != c.shape or c.size < 2 or not np.all(np.isfinite(t))
+            or np.ptp(t) == 0 or not np.all(np.isfinite(c)) or np.any(c <= 0) or ceilings.ndim != 1):
+        raise ValueError("expected distinct times, positive observations and a ceiling grid")
     profile, best = np.full(len(ceilings), np.inf), None
     for k, K in enumerate(ceilings):
-        if K <= 1.02 * c.max():
+        if not np.isfinite(K) or K <= 1.02 * c.max():
             continue
         r, intercept = np.polyfit(t, np.log(c / (K - c)), 1)
-        predicted = K / (1 + np.exp(-(intercept + r * t)))
-        profile[k] = np.sqrt(np.mean((np.log(c) - np.log(predicted))**2))
+        if not np.isfinite(r) or r <= 0:
+            continue
+        log_prediction = np.log(K) - np.logaddexp(0, -(intercept + r * t))
+        profile[k] = np.sqrt(np.mean((np.log(c) - log_prediction)**2))
         if best is None or profile[k] < best[1]:
             best = ((K, r, -intercept / r), profile[k])
+    if best is None:
+        raise ValueError("no increasing fit with a finite ceiling above 1.02 * max(c)")
     return best[0], float(best[1]), profile
 
 
@@ -83,9 +90,13 @@ def doubling_interval(t, c, resamples=2000, seed=1):
 
 
 def compatible_ceilings(profile, best, slack=1.1, ceilings=CEILINGS):
-    """The ceilings whose best curve fits nearly as well as the best one
-    (RMS residual within a factor `slack`): the smallest and the largest."""
-    ok = ceilings[profile <= slack * best]
+    """Smallest and largest grid values passing a heuristic RMS cutoff."""
+    profile, ceilings = np.asarray(profile), np.asarray(ceilings)
+    if profile.shape != ceilings.shape or not np.isfinite(best) or not np.isfinite(slack) or slack < 1:
+        raise ValueError("expected aligned scores and ceilings, finite best score and slack >= 1")
+    ok = ceilings[np.isfinite(profile) & (profile <= slack * best)]
+    if not ok.size:
+        raise ValueError("no ceiling meets the residual cutoff")
     return float(ok.min()), float(ok.max())
 
 
