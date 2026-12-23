@@ -19,18 +19,27 @@ simulations, data and scientific software. Throughout we emphasize
 physical principles, the design of the reward, and reproducibility,
 and we compare with established numerical methods.
 
+The course follows chapters 19-23 of the lecture notes _Machine Learning
+and the Physical Sciences_, with reading assignments for each week in the
+schedule below and in the weekly slides. The same lecture notes are used
+in the courses FYS-STK3155/4155 (Applied Data Analysis and Machine
+Learning) and FYS5429/9429 (Advanced Machine Learning and Data Analysis
+for the Physical Sciences).
+
 The schedule below is tentative and will be adapted to the scientific
 interests of the participants.  The course can also be used as a
 self-study course. You can attend either in person or via zoom. All
 lectures will be recorded.
 
-### Lecture slides, weekly material, notebooks and literature
+### Lecture notes in PDF format, as a Jupyter-book, programs, and weekly material
+- [Lecture notes in PDF format](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf) (Machine Learning and the Physical Sciences; chapters 19-23 cover the topics of this course, and the weekly slides follow them)
+- [Lecture notes as Jupyter-book](https://educationalmaterialuio.github.io/MachineLearningUiO/doc/LectureNotes/_build/html/intro.html) (notebooks for each chapter)
+- [Programs for each chapter of the lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/tree/main/doc/BookML/BookPrograms)
 - [Weekly material](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial) (slides in PDF format, the LaTeX source of the slides with its figures, Jupyter notebook and programs for each week), see also schedule below
-- [Lecture book](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/Lecturebook.pdf), Machine Learning and the Physical Sciences. Part V (chapters 19-23) covers this course, see the reading recommendations for each week below
 - [Introduction to reinforcement learning and agentic AI](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/LectureNotes/Introduction_RL_Agentic_AI) (slides, codes and notebook for the controlled oscillator and proximal policy optimization)
 - [Literature](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/Literature)
 
-### Textbooks used:
+### Other textbooks used:
 - Sutton and Barto, Reinforcement Learning: An Introduction, second edition, see https://web.stanford.edu/class/psych209/Readings/SuttonBartoIPRLBook2ndEd.pdf
 - Zhiqing Xiao, Reinforcement Learning: Theory and Python Implementation
 - For AI agents for science, these lectures are excellent, see https://agents4science.github.io/Class/curriculum.html
@@ -73,7 +82,7 @@ lectures will be recorded.
   - Environments in code (a grid world written by hand, and Gymnasium), and the same framework in quantum technology, molecular dynamics, and robotics and control
   - Lab session Friday January 22: getting started with the software, the notebook and the exercises of week 1, and ideas for the projects
   - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week1/week1.pdf), [LaTeX source of the slides](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week1/week1.tex), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week1/week1.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week1)
-  - _Reading recommendation_: the [lecture book](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/Lecturebook.pdf), chapter 19 (Foundations of Reinforcement Learning), and Sutton and Barto, chapters 1 and 3
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 19, sections 19.1-19.3. See also Sutton and Barto, chapters 1 and 3
 
 ## Week 2, Wednesday January 27, 2027. Learning Values and Policies: Bellman Equations, Dynamic Programming and Monte Carlo Learning
   - Bellman expectation equations as self-consistency relations, and as a linear system
@@ -83,7 +92,7 @@ lectures will be recorded.
   - Monte Carlo learning from sampled episodes: prediction, first-visit and every-visit estimates, control with exploration, and Blackjack
   - Lab session Friday January 29: the notebook and the exercises of week 2
   - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week2/week2.pdf), [LaTeX source of the slides](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week2/week2.tex), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week2/week2.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week2)
-  - _Reading recommendation_: the [lecture book](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/Lecturebook.pdf), chapter 19 (Foundations of Reinforcement Learning), and Sutton and Barto, chapters 3-5
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 19, sections 19.3-19.5. See also Sutton and Barto, chapters 3-5
 
 ## Week 3, Wednesday February 3, 2027. A Neural Network as Policy: Policy Gradients and Proximal Policy Optimization
   - From tables to a neural network: an actor which chooses among the three forces of the oscillator, and a critic which estimates the value
@@ -94,7 +103,7 @@ lectures will be recorded.
   - A first look at scientific agents: acting with feedback and learning weights are different loops
   - Lab session Friday February 5: the notebook and the exercises of week 3
   - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week3/week3.pdf), [LaTeX source of the slides](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week3/week3.tex), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week3/week3.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week3)
-  - _Reading recommendation_: the [lecture book](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/Lecturebook.pdf), chapter 20 (Policy Gradient Methods), the [introduction to reinforcement learning and agentic AI](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/LectureNotes/Introduction_RL_Agentic_AI), Sutton and Barto, chapter 13, and Schulman et al, [Proximal Policy Optimization Algorithms](https://arxiv.org/abs/1707.06347)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 20, sections 20.1-20.5. See also the [introduction to reinforcement learning and agentic AI](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/LectureNotes/Introduction_RL_Agentic_AI), Sutton and Barto, chapter 13, and Schulman et al, [Proximal Policy Optimization Algorithms](https://arxiv.org/abs/1707.06347)
 
 ## Week 4, Wednesday February 10, 2027. Monte Carlo and Temporal-Difference Learning
   - Temporal-difference prediction: one-step bootstrapping, TD(0) against Monte Carlo, and n-step methods in between
@@ -105,7 +114,7 @@ lectures will be recorded.
   - Why tabular methods break and why neural networks enter
   - Lab session Friday February 12: the notebook and the exercises of week 4, and work on project 1
   - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week4/week4.pdf), [LaTeX source of the slides](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week4/week4.tex), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week4/week4.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week4)
-  - _Reading recommendation_: the [lecture book](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/Lecturebook.pdf), chapters 19 and 20 (Foundations of Reinforcement Learning, and Policy Gradient Methods), and Sutton and Barto, chapters 5 and 6
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 19, sections 19.6-19.8, and chapter 20, section 20.6. See also Sutton and Barto, chapters 5 and 6
 
 ## Week 5, Wednesday February 17, 2027. Introduction to Deep Reinforcement Learning
   - Why deep reinforcement learning: what replaces the table, and why this is not supervised learning
@@ -115,7 +124,7 @@ lectures will be recorded.
   - Where the deep methods sit: deep Q-networks, actor-critic methods and proximal policy optimization
   - Lab session Friday February 19: the notebook and the exercises of week 5, and work on project 1
   - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week5/week5.pdf), [LaTeX source of the slides](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week5/week5.tex), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week5/week5.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week5)
-  - _Reading recommendation_: the [lecture book](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/Lecturebook.pdf), chapter 21 (Deep Reinforcement Learning), and Sutton and Barto, chapters 9 and 10
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 20, section 20.7, and chapter 21, sections 21.1-21.3. See also Sutton and Barto, chapters 9 and 10
 
 ## Week 6, Wednesday February 24, 2027. Function Approximation in Reinforcement Learning
   - Linear function approximation: features, generalization and discrimination
@@ -125,7 +134,7 @@ lectures will be recorded.
   - Quantum state preparation as an application of deep reinforcement learning: one policy network for all target states of a qubit; reinforcement learning and optimal control
   - Lab session Friday February 26: the notebook and the exercises of week 6, and work on project 1
   - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week6/week6.pdf), [LaTeX source of the slides](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week6/week6.tex), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week6/week6.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week6)
-  - _Reading recommendation_: the [lecture book](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/Lecturebook.pdf), chapter 21 (Deep Reinforcement Learning), and Sutton and Barto, chapters 9, 11 and 13
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 21, sections 21.4-21.7. See also Sutton and Barto, chapters 9, 11 and 13
 
 ## Week 7, Wednesday March 3, 2027. Bayesian Statistics and Reinforcement Learning I
   - Bayesian inference inside reinforcement learning: priors, posteriors, and epistemic and aleatoric uncertainty
@@ -134,7 +143,7 @@ lectures will be recorded.
   - Uncertainty in the transitions: Dirichlet posteriors and posterior sampling for a Markov decision process
   - Lab session Friday March 5: the notebook and the exercises of week 7, and work on project 1
   - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week7/week7.pdf), [LaTeX source of the slides](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week7/week7.tex), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week7/week7.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week7)
-  - _Reading recommendation_: the [lecture book](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/Lecturebook.pdf), chapter 22 (Bayesian Reinforcement Learning and Applications in the Physical Sciences), Sutton and Barto, chapter 2, and Russo et al., A Tutorial on Thompson Sampling
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 22, sections 22.1-22.3. See also Sutton and Barto, chapter 2, and Russo et al., A Tutorial on Thompson Sampling
 
 ## Week 8, Wednesday March 10, 2027. Bayesian Statistics and Reinforcement Learning II
   - The Bayes-adaptive viewpoint: belief states, the value of information, and Bayesian planning solved exactly for a small bandit
@@ -144,7 +153,7 @@ lectures will be recorded.
   - Applications in quantum engineering, molecular dynamics and robotics
   - Lab session Friday March 12: the notebook and the exercises of week 8, and work on project 1
   - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week8/week8.pdf), [LaTeX source of the slides](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week8/week8.tex), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week8/week8.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week8)
-  - _Reading recommendation_: the [lecture book](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/Lecturebook.pdf), chapter 22 (Bayesian Reinforcement Learning and Applications in the Physical Sciences), and Ghavamzadeh et al., Bayesian Reinforcement Learning: A Survey
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 22, sections 22.4 and 22.5. See also Ghavamzadeh et al., Bayesian Reinforcement Learning: A Survey
 
 ## Week 9, Wednesday March 17, 2027. Reinforcement Learning for Quantum Applications
   - The quantum device as the environment: quantum protocols as states, observations, actions, rewards and episodes
@@ -154,7 +163,7 @@ lectures will be recorded.
   - Metrology, classical reinforcement learning for quantum systems and quantum-enhanced reinforcement learning, and a checklist for a project
   - Lab session Friday March 19: work on finalizing project 1
   - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week9/week9.pdf), [LaTeX source of the slides](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week9/week9.tex), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week9/week9.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week9)
-  - _Reading recommendation_: the [lecture book](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/Lecturebook.pdf), chapter 22 (Bayesian Reinforcement Learning and Applications in the Physical Sciences), and Bukov and Marquardt, Reinforcement Learning for Quantum Technology, arXiv:2601.18953
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 22, section 22.6. See also Bukov and Marquardt, Reinforcement Learning for Quantum Technology, arXiv:2601.18953
 
 ## Wednesday March 24 and Friday March 26, 2027. Easter break, no classes
 
@@ -168,7 +177,7 @@ lectures will be recorded.
   - Deadline for project 1 is March 31
   - Lab session Friday April 2: the notebook and the exercises of week 10
   - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week10/week10.pdf), [LaTeX source of the slides](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week10/week10.tex), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week10/week10.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week10)
-  - _Reading recommendation_: the [lecture book](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/Lecturebook.pdf), chapter 22 (Bayesian Reinforcement Learning and Applications in the Physical Sciences)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 22, section 22.7
 
 ## Week 11, Wednesday April 7, 2027. Summary of Reinforcement Learning, and from Reinforcement Learning to Agentic AI
   - Summary of the reinforcement-learning part of the course: one loop, one equation, the methods as answers to a few questions, and all methods for the oscillator on one scale
@@ -179,7 +188,7 @@ lectures will be recorded.
   - Tests as feedback, evaluation and trust
   - Lab session Friday April 9: the notebook and the exercises of week 11, and discussion of project 2
   - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week11/week11.pdf), [LaTeX source of the slides](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week11/week11.tex), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week11/week11.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week11)
-  - _Reading recommendation_: the [lecture book](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/Lecturebook.pdf), chapters 22 and 23 (Bayesian Reinforcement Learning and Applications in the Physical Sciences, and From Reinforcement Learning to AI Agents)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 22, section 22.8, and chapter 23, sections 23.1-23.3
 
 ## Week 12, Wednesday April 14, 2027. Introduction to Agentic AI
   - Language models: autoregressive modelling, transformer attention and post-training
@@ -190,7 +199,7 @@ lectures will be recorded.
   - A model inside a system: retrieval, evidence which is missing or out of date, and a retry rule; long trajectories, verifiers, and committees with shared errors
   - Lab session Friday April 16: the notebook and the exercises of week 12, and work on project 2
   - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week12/week12.pdf), [LaTeX source of the slides](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week12/week12.tex), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week12/week12.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week12)
-  - _Reading recommendation_: the [lecture book](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/Lecturebook.pdf), chapter 23 (From Reinforcement Learning to AI Agents)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 23, section 23.4
 
 ## Week 13, Wednesday April 21, 2027. AI Tools for Scientific Discovery
   - Using a language model or a coding agent to formulate, implement and document a scientific experiment
@@ -202,7 +211,7 @@ lectures will be recorded.
   - A foundation model in miniature: what pretraining transfers, error bars outside the training data, and a screening cascade
   - Lab session Friday April 23: the notebook and the exercises of week 13, and work on project 2
   - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week13/week13.pdf), [LaTeX source of the slides](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week13/week13.tex), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week13/week13.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week13)
-  - _Reading recommendation_: the [lecture book](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/Lecturebook.pdf), chapter 23 (From Reinforcement Learning to AI Agents)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 23, section 23.5
 
 ## Week 14, Wednesday April 28, 2027. Designing and Building AI Agents
   - A single model call, a deterministic workflow, a single agent or a multi-agent system: how to choose
@@ -214,7 +223,7 @@ lectures will be recorded.
   - A supervisor and its workers: a ledger with ownership, the bound on the speedup, and verification before release
   - Lab session Friday April 30: the notebook and the exercises of week 14, and work on project 2
   - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week14/week14.pdf), [LaTeX source of the slides](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week14/week14.tex), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week14/week14.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week14)
-  - _Reading recommendation_: the [lecture book](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/Lecturebook.pdf), chapter 23 (From Reinforcement Learning to AI Agents), and Anthropic, [Building Effective Agents](https://www.anthropic.com/research/building-effective-agents)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 23, section 23.6. See also Anthropic, [Building Effective Agents](https://www.anthropic.com/research/building-effective-agents)
 
 ## Week 15, Wednesday May 5, 2027. Reinforcement Learning for Language Models, and One Task for Three Agents
   - The course in three notions (learning to act; representing and processing information; planning, acting and evaluating), and policies which depend on a history
@@ -223,7 +232,7 @@ lectures will be recorded.
   - One instruction in words for the oscillator, solved by a reinforcement-learning agent, a model-based agent, and a scientific agent which uses both as tools and verifies what they deliver
   - Lab session Friday May 7: the notebook and the exercises of week 15, and work on project 2
   - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week15/week15.pdf), [LaTeX source of the slides](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week15/week15.tex), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week15/week15.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week15)
-  - _Reading recommendation_: the [lecture book](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/Lecturebook.pdf), chapter 23 (From Reinforcement Learning to AI Agents), Christiano et al., [Deep reinforcement learning from human preferences](https://arxiv.org/abs/1706.03741), and Ouyang et al., [Training language models to follow instructions with human feedback](https://arxiv.org/abs/2203.02155)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 23, sections 23.7 and 23.8. See also Christiano et al., [Deep reinforcement learning from human preferences](https://arxiv.org/abs/1706.03741), and Ouyang et al., [Training language models to follow instructions with human feedback](https://arxiv.org/abs/2203.02155)
 
 ## Week 16, Wednesday May 12, 2027. Responsible Agents and the Agentic Future, and Summary of the Course
   - Limitations of the model against risks created by tools, memory, orchestration and deployment: agency as an amplifier, the risk of a trajectory and of scale
@@ -233,7 +242,7 @@ lectures will be recorded.
   - Summary of the course: sixteen weeks in sixteen results, the lessons which recurred, and the learning outcomes
   - Lab session Friday May 14: work on project 2
   - _Weekly material_ (slides, codes and the exercises of the week): [slides in PDF format](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week16/week16.pdf), [LaTeX source of the slides](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week16/week16.tex), [Jupyter notebook](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/WeeklyMaterial/week16/week16.ipynb) and [programs](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/WeeklyMaterial/week16)
-  - _Reading recommendation_: the [lecture book](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/doc/LectureNotes/Lecturebook.pdf), chapter 23 (From Reinforcement Learning to AI Agents)
+  - _Reading recommendation_: [Lecture notes](https://github.com/EducationalMaterialUiO/MachineLearningUiO/blob/main/doc/BookML/Lecturebook.pdf), chapter 23, sections 23.9-23.11
 
 ## Week 17, Wednesday May 19, 2027. Discussion of Projects
   - Discussion of and work on project 2

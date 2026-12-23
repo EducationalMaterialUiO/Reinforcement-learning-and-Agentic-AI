@@ -179,9 +179,14 @@ figures of the lecture and the exercises for the lab, and the programs as
 plain Python files.
 
 \medskip
-\textbf{Lecture material of the course:}
+\textbf{Lecture notes:} \emph{Machine Learning and the Physical Sciences}.
+Chapters 19--23 cover this course and the weekly slides follow them. The PDF,
+the Jupyter-book and the programs of every chapter are linked from the course
+page.
+
+\medskip
+\textbf{Other material of the course:}
 \begin{itemize}
-  \item the lecture slides, Lectures 1--14, which the weekly material follows
   \item an introduction which follows one example, a controlled oscillator,
         from the problem to a trained network (weeks 1--3)
   \item A.~S.~Alsvik and J.~Vestly, \emph{Introduction to Reinforcement
@@ -202,55 +207,56 @@ environments, and PyTorch from week 3.
 \footnotesize
 \begin{tabular}{@{}rlp{.58\textwidth}l@{}}
 \toprule
-Week & Lecture & Topic & Follows\\
+Week & Lecture & Topic & Lecture notes\\
 \midrule
 1 & Jan 20 & Presentation of the course. From predictions to actions:
      agents, environments, Markov decision processes, returns and values
-   & Lecture 1\\
+   & 19.1--19.3\\
 2 & Jan 27 & Learning values and policies: Bellman equations, dynamic
-     programming and Monte Carlo learning & Lecture 2\\
+     programming and Monte Carlo learning & 19.3--19.5\\
 3 & Feb 3 & A neural network as policy: policy gradients and proximal
      policy optimization for the oscillator; a first look at agents
-   & Introduction\\
+   & 20.1--20.5\\
 4 & Feb 10 & Monte Carlo and temporal-difference learning: SARSA and
-     Q-learning, and why tables break & Lecture 3\\
+     Q-learning, and why tables break & 19.6--19.8, 20.6\\
 5 & Feb 17 & Introduction to deep reinforcement learning: deep Q-networks,
-     policy gradients and actor--critic methods & Lecture 4\\
+     policy gradients and actor--critic methods & 20.7, 21.1--21.3\\
 6 & Feb 24 & Function approximation, with quantum state preparation as
-     application & Lecture 5\\
+     application & 21.4--21.7\\
 7 & Mar 3 & Bayesian statistics and reinforcement learning I: priors,
-     posteriors and exploration & Lecture 6\\
+     posteriors and exploration & 22.1--22.3\\
 8 & Mar 10 & Bayesian reinforcement learning II: belief states and
-     uncertainty in deep reinforcement learning & Lecture 7\\
+     uncertainty in deep reinforcement learning & 22.4, 22.5\\
 9 & Mar 17 & Reinforcement learning for quantum applications: control,
-     feedback and error correction & Lecture 8\\
+     feedback and error correction & 22.6\\
 \bottomrule
 \end{tabular}
 
 \medskip
-March 24 and 26: Easter, no teaching. Project 1 is due March 31.
+The last column gives the sections of the lecture notes. March 24 and 26:
+Easter, no teaching. Project 1 is due March 31.
 \end{frame}
 
 \begin{frame}{A suggested structure for the course, weeks 10--17}
 \footnotesize
 \begin{tabular}{@{}rlp{.58\textwidth}l@{}}
 \toprule
-Week & Lecture & Topic & Follows\\
+Week & Lecture & Topic & Lecture notes\\
 \midrule
 10 & Mar 31 & Other applications of reinforcement learning:
-      physics-informed models, molecules and robotics & Lecture 9\\
+      physics-informed models, molecules and robotics & 22.7\\
 11 & Apr 7 & Summary of reinforcement learning, and from reinforcement
-      learning to agentic AI & Lecture 10\\
+      learning to agentic AI & 22.8, 23.1--23.3\\
 12 & Apr 14 & Introduction to agentic AI: language models, compound systems,
-      tools and memory & Lecture 11\\
+      tools and memory & 23.4\\
 13 & Apr 21 & AI tools for scientific discovery: experiment design,
-      domain-specific foundation models and validation & Lecture 12\\
+      domain-specific foundation models and validation & 23.5\\
 14 & Apr 28 & Designing and building AI agents: architectures, tools,
-      multi-agent systems and evaluation & Lecture 13\\
+      multi-agent systems and evaluation & 23.6\\
 15 & May 5 & Reinforcement learning for language models, and one task for
-      three agents & \\
+      three agents & 23.7, 23.8\\
 16 & May 12 & Responsible agents and the agentic future; summary of the
-      course & Lecture 14\\
+      course & 23.9--23.11\\
 17 & May 19 & Project 2: discussions and presentations & \\
 \bottomrule
 \end{tabular}
@@ -1117,8 +1123,9 @@ problem from your own field? (2) Is its state fully observed and Markovian?
   \item Exercise 5: formulate a problem from your own field as a Markov
         decision process.
 \end{itemize}
-\textbf{Reading:} Sutton and Barto, chapters 1 and 3; the compendium,
-part 1; Lecture 1 of the lecture slides.
+\textbf{Reading:} lecture notes Chapter 19, Sections 19.1 and 19.2 and the
+beginning of Section 19.3. See also Sutton and Barto, chapters 1 and 3, and
+the compendium, part 1.
 
 \medskip
 \textbf{Next week:} from $G_t=R_{t+1}+\gamma G_{t+1}$ to the Bellman
