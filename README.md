@@ -28,7 +28,7 @@ for the Physical Sciences).
 
 The schedule below is tentative and will be adapted to the scientific
 interests of the participants.  The course can also be used as a
-self-study course. You can attend either in person or via zoom. All
+self-study course. You can attend either in person or via zoom at https://uio.zoom.us/my/mortenhj. All
 lectures will be recorded.
 
 ### Lecture notes in PDF format, as a Jupyter-book, programs, and weekly material
