@@ -52,7 +52,7 @@ lectures will be recorded.
 ## Practicalities
 
 - The course is assessed through two projects. Each project counts 50% of the final grade. There is no final exam
-- Project 1 is on deep and Bayesian reinforcement learning for variational Monte Carlo, with deadline March 31, 2027, see the [project folder](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/Projects). Project 2 will be announced later, with deadline June 1, 2027.
+- Project 1 (still to be determined) is most likely on deep and Bayesian reinforcement learning for variational Monte Carlo, with deadline March 31, 2027, see the [project folder](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/tree/main/doc/Projects). Project 2 will be announced later, with deadline June 1, 2027.
 - The lab and exercise sessions are used for the notebook and the exercises of the week, and for work on the projects
 - For the use of large language models in the projects, see the [LLM usage declaration guidelines](https://github.com/EducationalMaterialUiO/Reinforcement-learning-and-Agentic-AI/blob/main/LLM_Usage_Declaration_Guidelines.md)
 - Recommended previous knowledge: FYS-STK4155 Applied Data Analysis and Machine Learning, or similar knowledge of neural networks, backpropagation and gradient descent
