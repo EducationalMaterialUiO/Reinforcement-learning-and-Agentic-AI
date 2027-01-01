@@ -20,7 +20,7 @@ physical principles, the design of the reward, and reproducibility,
 and we compare with established numerical methods.
 
 The course follows chapters 19-23 of the lecture notes _Machine Learning
-and the Physical Sciences_, with reading assignments for each week in the
+and the Physical Sciences_ (see link below), with reading assignments for each week in the
 schedule below and in the weekly slides. The same lecture notes are used
 in the courses FYS-STK3155/4155 (Applied Data Analysis and Machine
 Learning) and FYS5429/9429 (Advanced Machine Learning and Data Analysis
